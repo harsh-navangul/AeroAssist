@@ -65,6 +65,29 @@ ol.act li { font-size:18px; margin:10px 0; }
 .foot { font-size:15px; }
 @media (max-width:560px) { dl { grid-template-columns:1fr; gap:2px 0; } dd { margin-bottom:10px; } .title { font-size:26px; } }
 </style>
+<style id="report-bigger-text">
+
+body { font-size:21px; }
+.wrap { max-width:960px; padding:30px; }
+h1 { font-size:21px; letter-spacing:4px; }
+.id { font-size:20px; }
+.pill { font-size:18px; padding:10px 20px; }
+.card { padding:28px; margin-top:18px; }
+.card h2 { font-size:18px; margin-bottom:14px; }
+.title { font-size:40px; }
+.sum { font-size:23px; }
+.prio { font-size:18px; padding:8px 16px; }
+dl { grid-template-columns:230px 1fr; gap:14px 18px; }
+dt { font-size:19px; } dd { font-size:22px; }
+.tl b { font-size:22px; } .tl span { font-size:19px; }
+ol.act li { font-size:22px; margin:12px 0; }
+.btns a, .btns button { font-size:22px; padding:20px; }
+.err { font-size:24px; }
+.foot { font-size:18px; }
+.pill.esc { color:#fff; border-color:#ff3b5c; background:#c4203f; animation:pulse 1.2s infinite; }
+@media (max-width:640px) { dl { grid-template-columns:1fr; } .title { font-size:30px; } }
+
+</style>
 </head>
 <body>
 <div class="wrap" id="root"><div class="foot">Loading alert report…</div></div>
@@ -86,7 +109,8 @@ function draw(r) {
 
   const head = h("div", { className: "head" },
     h("div", {}, h("h1", {}, "ALERT REPORT"), h("div", { className: "id" }, "Alert #" + r.id)),
-    h("span", { className: "pill " + (ack ? "ack" : "sent") }, ack ? "ACKNOWLEDGED" : "AWAITING GROUND"));
+    h("span", { className: "pill " + (ack ? "ack" : r.escalation_level ? "esc" : "sent") },
+      ack ? "ACKNOWLEDGED" : r.escalation_level ? "ESCALATED · NOT ACKNOWLEDGED" : "AWAITING GROUND"));
 
   const main = h("div", { className: "card" },
     h("p", { className: "title" }, r.label),

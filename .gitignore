@@ -1,6 +1,20 @@
+# environment / secrets
 venv/
+.venv/
+.env
+*.env
+
+# python
 __pycache__/
 *.pyc
-.env
-aeroassist.db
+
+# runtime data (rebuilt by scripts/ingest_master.py or created on start)
 data/chroma/
+aeroassist.db
+
+# editor backups (use git history instead)
+*.before-*
+*.bak
+*.orig
+data/docs_old/
+data/docs_backup_placeholders/

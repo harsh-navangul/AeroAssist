@@ -28,6 +28,13 @@
     "#aa-btns button:focus-visible{outline:3px solid #5de1f1;outline-offset:2px}" +
     "#aa-more{margin-top:14px;text-align:center;font-size:16px;color:#a4bbcd}" +
     "@media(max-width:560px){#aa-card{padding:22px}#aa-title{font-size:28px}#aa-sum{font-size:18px}#aa-grid{grid-template-columns:1fr}#aa-grid b{font-size:20px}}";
+  css.textContent += 
+    "/* aa-bigger */#aa-card{max-width:920px;padding:42px}" +
+    "#aa-eyebrow{font-size:21px}#aa-dot{width:18px;height:18px}" +
+    "#aa-title{font-size:46px}#aa-sum{font-size:25px}" +
+    "#aa-grid{gap:16px}#aa-grid div{font-size:20px;padding:16px 20px}#aa-grid b{font-size:28px}" +
+    "#aa-btns button{font-size:25px;padding:22px 20px}#aa-more{font-size:20px}" +
+    "@media(max-width:560px){#aa-card{padding:24px}#aa-title{font-size:32px}#aa-sum{font-size:20px}#aa-grid b{font-size:22px}}";
   document.head.appendChild(css);
 
   function el(tag, props, text) {
@@ -61,7 +68,7 @@
 
   function openReport(id) {
     var url = "/report?id=" + encodeURIComponent(id);
-    var w = window.open(url, "aeroassist-alert-" + id, "popup=yes,width=820,height=960,left=60,top=30");
+    var w = window.open(url, "aeroassist-alert-" + id, "popup=yes,width=1040,height=1020,left=40,top=20");
     if (!w) w = window.open(url, "_blank");          // popup features blocked: open as a normal new tab
     if (w && w.focus) w.focus();
   }

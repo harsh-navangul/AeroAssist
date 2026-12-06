@@ -1,4 +1,6 @@
 """AEROASSIST FastAPI entrypoint."""
+import asyncio
+import logging
 from contextlib import asynccontextmanager
 from pathlib import Path
 
@@ -13,10 +15,24 @@ from app.db import get_conn, init_db
 STATIC_DIR = Path(__file__).resolve().parent.parent / "static"
 
 
+async def _escalation_loop():
+    """Every 5 s: any alert nobody acknowledged for ESCALATION_SECONDS is escalated (turns red, re-notifies)."""
+    while True:
+        try:
+            await asyncio.to_thread(alerts.escalate_overdue)
+        except Exception:
+            logging.getLogger("aeroassist.escalation").exception("escalation check failed")
+        await asyncio.sleep(5)
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     init_db()
-    yield
+    task = asyncio.create_task(_escalation_loop())
+    try:
+        yield
+    finally:
+        task.cancel()
 
 
 app = FastAPI(title="AEROASSIST", lifespan=lifespan)

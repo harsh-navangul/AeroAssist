@@ -6,6 +6,7 @@ then rebuilds the vector index.   Usage: python scripts/ingest_master.py [manual
 """
 import json
 import re
+import shutil
 import sys
 import zipfile
 import xml.etree.ElementTree as ET
@@ -127,23 +128,35 @@ def parse(path):
     return entries, sheets, index, fallback
 
 
-def _clean_docx_name(p: Path) -> Path:
-    """Browser downloads add ' (1)' to repeated names. Rename 'AEROASSIST_Master (1).docx' -> 'AEROASSIST_Master.docx'."""
-    clean = re.sub(r"\s*\(\d+\)(?=\.docx$)", "", p.name)
-    if clean != p.name and not (p.parent / clean).exists():
-        return p.rename(p.parent / clean)
-    return p
+MANUAL_NAME = "AEROASSIST_Master_Emergency_Abnormal_Procedures_Manual_A320neo_A321neo.docx"
+MANUALS_DIR = ROOT / "data" / "manuals"
+
+
+def _canonical(p: Path) -> Path:
+    """Browser downloads add ' (1)' and the title has spaces, '&' and a dash. Move the file to
+    data/manuals/AEROASSIST_Master_Emergency_Abnormal_Procedures_Manual_A320neo_A321neo.docx."""
+    dest = MANUALS_DIR / MANUAL_NAME
+    if p.resolve() == dest.resolve():
+        return p
+    MANUALS_DIR.mkdir(parents=True, exist_ok=True)
+    if dest.exists():
+        print(f"Using existing {dest.name} (ignoring {p.name})")
+        return dest
+    return Path(shutil.move(str(p), str(dest)))
 
 
 def main():
     if len(sys.argv) > 1:
         src = Path(sys.argv[1]).expanduser()
+    elif (MANUALS_DIR / MANUAL_NAME).exists():
+        src = MANUALS_DIR / MANUAL_NAME
     else:
-        found = sorted(Path.home().glob("AEROASSIST_Master*.docx"), key=lambda p: p.stat().st_mtime)
+        found = sorted([*ROOT.glob("AEROASSIST*.docx"), *Path.home().glob("AEROASSIST*.docx")],
+                       key=lambda p: p.stat().st_mtime)
         if not found:
-            sys.exit("No AEROASSIST_Master*.docx in your home folder. Upload it, or pass the path.")
+            sys.exit(f"Manual not found. Put it at {MANUALS_DIR / MANUAL_NAME} or pass the path.")
         src = found[-1]
-    src = _clean_docx_name(src)
+    src = _canonical(src)
     print("Manual:", src.name)
     entries, sheets, index, fallback = parse(src)
     if len(entries) < 30 or len(sheets) < 30 or len(index) < 30:
