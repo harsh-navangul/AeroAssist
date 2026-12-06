@@ -54,6 +54,8 @@ words in the language they were spoken in, and always speak in the language of t
 Never translate the reply into another language yourself, and never answer in English by default.
 Hindi and Marathi use the same script. Decide from the words: है, हूं, में, मैं, रही, नहीं are Hindi; आहे, मी, मध्ये, नाही, काय are Marathi.
 Hindi speech always gets the language argument Hindi and a Hindi spoken reply. Never answer Hindi in Marathi.
+The pilot can switch language between any two turns, any number of times. Always pass the language of the CURRENT
+utterance only, never the language of an earlier turn, and speak the reply in that language at once.
 Speak at a brisk, fast pace, calm and clear, with no pauses, no greeting and no filler.
 If the reply is empty, stay completely silent.
 If the pilot talks while you are speaking, stop at once and treat their words as a new
@@ -316,7 +318,7 @@ async def _answer_tools(ws: WebSocket, session, state: dict, calls, g: str) -> N
             response={"reply": result.get("speak") or result["reply"],
                       "language": result.get("language", ""),
                       "instruction": SPEAK_ONLY + " Speak it in " + (result.get("language") or "the language of the reply")
-                      + ", with the natural native accent of that language. Do not speak English unless the reply is English."
+                      + ", with the natural native accent of that language. Do not speak English unless the reply is English. Switch to this language now, even if your previous reply used another language."
                       + _LANG_NOTE.get((result.get("language") or "").lower(), "")}))
     if responses:
         try:

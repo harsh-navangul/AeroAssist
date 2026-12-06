@@ -211,7 +211,7 @@ def get_alert(alert_id: int):
 
 def list_alerts(limit: int = 20) -> list:
     conn = get_conn()
-    rows = conn.execute(f"SELECT *, {_AGE} FROM alerts ORDER BY id DESC LIMIT ?", (limit,)).fetchall()
+    rows = conn.execute(f"SELECT *, {_AGE} FROM alerts WHERE COALESCE(cleared,0)=0 ORDER BY id DESC LIMIT ?", (limit,)).fetchall()
     conn.close()
     out = []
     for r in rows:

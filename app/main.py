@@ -164,6 +164,7 @@ def subtitle(body: SubtitleIn):
         "Translate the following transcript into English. "
         "If it is already English, return it unchanged. "
         "Preserve aviation terms and numbers. "
+        "The text may be a short fragment: translate it as is and never ask for more text. "
         "Return only the translation, with no explanation.\n\n"
         + text
     )

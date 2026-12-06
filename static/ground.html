@@ -86,6 +86,10 @@
     <div class="stat red">Escalated<b id="nEsc">0</b></div>
     <div class="stat">Acknowledged<b id="nAck">0</b></div>
   </div>
+  <div style="display:flex;gap:16px;align-items:center;flex-wrap:wrap;margin:0 0 14px">
+    <button id="clearAck" type="button" style="font:inherit;font-weight:700;padding:10px 18px;border-radius:12px;border:1px solid currentColor;background:transparent;color:inherit;cursor:pointer">Clear acknowledged</button>
+    <label style="cursor:pointer"><input type="checkbox" id="hideAck"> Hide acknowledged</label>
+  </div>
 
   <div id="list"></div>
 </div>
@@ -190,14 +194,23 @@ function announce(rows) {
   if (firstLoad) firstLoad = false;
 }
 
+let hideAck = false;
+try { hideAck = localStorage.getItem("aeroassist.hideAck") === "1"; } catch (e) {}
+$("hideAck").checked = hideAck;
+$("hideAck").onchange = () => { hideAck = $("hideAck").checked; try { localStorage.setItem("aeroassist.hideAck", hideAck ? "1" : "0"); } catch (e) {} draw(); };
+$("clearAck").onclick = async () => {
+  try { await fetch("/api/ground/alerts/clear-acknowledged", { method: "POST" }); } catch (e) {}
+  load();
+};
 function fmt(s) { s = Math.max(0, Math.floor(s)); return Math.floor(s / 60) + ":" + String(s % 60).padStart(2, "0"); }
 
 function draw() {
-  const rows = lastRows, box = $("list");
+  const all = lastRows, box = $("list"), rows = hideAck ? all.filter(a => a.status === "SENT") : all;
   const sent = rows.filter(a => a.status === "SENT");
   $("nWait").textContent = sent.filter(a => !isEsc(a)).length;
   $("nEsc").textContent = sent.filter(isEsc).length;
-  $("nAck").textContent = rows.filter(a => a.status !== "SENT").length;
+  $("nAck").textContent = all.filter(a => a.status !== "SENT").length;
+  $("clearAck").textContent = "Clear acknowledged (" + $("nAck").textContent + ")"; $("clearAck").disabled = $("nAck").textContent === "0";
   const open = sent.filter(a => mine(a)).length;
   document.title = (open ? "(" + open + ") ALERT · " : "") + "AEROASSIST - Ground desk";
   box.replaceChildren();

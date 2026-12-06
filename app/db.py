@@ -47,7 +47,7 @@ def init_db() -> None:
     )
     cols = {r[1] for r in conn.execute("PRAGMA table_info(alerts)")}
     for c, decl in (("flight_name", "TEXT"), ("flight_id", "TEXT"), ("details", "TEXT"),
-                    ("escalation_level", "INTEGER NOT NULL DEFAULT 0"), ("escalated_at", "TEXT")):
+                    ("escalation_level", "INTEGER NOT NULL DEFAULT 0"), ("escalated_at", "TEXT"), ("cleared", "INTEGER NOT NULL DEFAULT 0")):
         if c not in cols:
             conn.execute(f"ALTER TABLE alerts ADD COLUMN {c} {decl}")
     conn.execute("CREATE TABLE IF NOT EXISTS kv (k TEXT PRIMARY KEY, v TEXT)")

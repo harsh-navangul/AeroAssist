@@ -6,7 +6,7 @@ from pathlib import Path
 from fastapi import APIRouter
 from fastapi.responses import FileResponse, Response
 
-from app.db import get_conn
+from app.db import audit, get_conn
 
 ROOT = Path(__file__).resolve().parent.parent
 router = APIRouter()
@@ -39,6 +39,21 @@ def audit_csv():
         w.writerow([r["id"], _cell(r["timestamp"]), _cell(r["actor"]), _cell(r["action"]), _cell(r["details"])])
     return Response(buf.getvalue(), media_type="text/csv",
                     headers={"Content-Disposition": 'attachment; filename="aeroassist-audit-log.csv"'})
+
+
+@router.post("/api/ground/alerts/clear-acknowledged")
+def clear_acknowledged():
+    """Hide acknowledged alerts from the incident log. Nothing is deleted: the audit log keeps every record."""
+    conn = get_conn()
+    try:
+        cur = conn.execute("UPDATE alerts SET cleared=1 WHERE status='ACKNOWLEDGED' AND COALESCE(cleared,0)=0")
+        conn.commit()
+        n = cur.rowcount
+    finally:
+        conn.close()
+    if n:
+        audit("ground", "alerts_cleared_from_view", f"count={n}")
+    return {"cleared": n}
 
 
 @router.get("/sw.js")

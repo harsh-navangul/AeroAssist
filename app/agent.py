@@ -916,7 +916,9 @@ def _translate_result(r: dict, lang: str) -> dict:
 def _turn_lang(text: str, hint: str, conv: dict) -> str:
     t = (text or "").strip()
     latin_only = not any(ord(c) > 0x24F for c in t)
-    if latin_only and len(re.findall(r"\w+", t)) <= 3 and conv.get("_lang"):
+    _ws = re.findall(r"[a-z]+", t.lower())
+    _ACK_WORDS = {"yes", "no", "ok", "okay", "sure", "not", "seen", "done", "verified", "next", "yeah", "nope", "cancel"}
+    if latin_only and _ws and len(_ws) <= 3 and all(w in _ACK_WORDS for w in _ws) and conv.get("_lang"):
         return conv["_lang"]                              # "yes" / "no" / "not sure": keep the current language
     return detect_language(t, hint)
 
@@ -968,7 +970,22 @@ _detect_language_pre_speed = detect_language
 
 
 def detect_language(text: str, hint: str = "") -> str:
+    # LANG-SWITCH: the words of THIS utterance decide; the voice model's claim only breaks ties
     ov = (LANG_OVERRIDE.get() or "").strip()
+    t = text or ""
+    dev = set(re.findall(r"[\u0900-\u097f]+", t))
+    if dev:                                              # Hindi vs Marathi: by words
+        mr, hi = len(dev & _MR_WORDS), len(dev & _HI_WORDS)
+        if mr != hi:
+            return "Marathi" if mr > hi else "Hindi"
+        if ov.lower() in ("hindi", "marathi"):
+            return ov.title()
+        return _detect_language_pre_speed(text, hint)
+    if any(ord(ch) > 0x24F for ch in t):                 # any other non-Latin script: the letters decide
+        return _detect_language_pre_speed(text, hint)
+    words = re.findall(r"[^\W\d_]+", t.lower())
+    if words and not any(ord(ch) > 127 for ch in t) and sum(w in _EN_WORDS for w in words) / len(words) >= 0.5:
+        return "English"                                 # plain English, whatever language was used last turn
     if re.fullmatch(r"[A-Za-z][A-Za-z \-]{2,19}", ov):
         low = ov.lower()
         if "english" in low:
