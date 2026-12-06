@@ -37,6 +37,8 @@ async def lifespan(app: FastAPI):
 
 app = FastAPI(title="AEROASSIST", lifespan=lifespan)
 app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
+from app.extras import router as extras_router
+app.include_router(extras_router)
 
 
 class AskIn(BaseModel):

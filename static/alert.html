@@ -238,6 +238,7 @@ input, button.sm { font-size:24px; padding:18px 20px; }
       <svg viewBox="0 0 24 24"><path d="M12 15a3.5 3.5 0 0 0 3.5-3.5v-6a3.5 3.5 0 0 0-7 0v6A3.5 3.5 0 0 0 12 15zm6-3.5a1 1 0 1 0-2 0 4 4 0 0 1-8 0 1 1 0 1 0-2 0 6 6 0 0 0 5 5.91V20H9a1 1 0 1 0 0 2h6a1 1 0 1 0 0-2h-2v-2.59A6 6 0 0 0 18 11.5z"/></svg>
     </button>
     <div id="status">Tap anywhere or press SPACE to arm</div>
+    <div id="live" role="status" aria-live="polite" style="font-weight:800;font-size:22px">○ NOT LISTENING</div>
     <div id="heard"></div>
     <div class="steps">
       <div class="st" id="s1">1 · IDENTITY<b>say crew passphrase</b></div>
@@ -263,6 +264,31 @@ const $ = id => document.getElementById(id);
 const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
 let ws = null, rec = null, armed = false, micStream = null, actx = null, an = null, token = null, pollT = null;
 
+let wsTry = 0, recOn = false, wsOn = false;
+function setLive() {                                   // always-visible state of the voice path
+  const e = $("live");
+  if (!armed) { e.textContent = "○ NOT LISTENING"; e.style.color = "#b45309"; }
+  else if (!wsOn) { e.textContent = "◌ RECONNECTING…"; e.style.color = "#b45309"; }
+  else if (!recOn) { e.textContent = "◌ MIC STARTING…"; e.style.color = "#b45309"; }
+  else { e.textContent = "● LISTENING"; e.style.color = "#087d68"; }
+}
+function connectWs() {
+  const mine = new WebSocket((location.protocol === "https:" ? "wss://" : "ws://") + location.host + "/ws/alert");
+  ws = mine;
+  mine.onopen = () => {
+    const was = wsTry > 0; wsTry = 0; wsOn = true; setLive();
+    if (was) { stepSet("s1", "", "say crew passphrase"); stepSet("s2", "", "say alert code word");
+               status("Reconnected. Say your crew passphrase again.", ""); }
+  };
+  mine.onmessage = onMsg;
+  mine.onclose = () => {
+    if (ws !== mine) return;
+    wsOn = false; setLive();
+    if (!armed) return;
+    status("Connection lost. Reconnecting…", "");
+    setTimeout(() => { if (armed && ws === mine) connectWs(); }, Math.min(8000, 500 * Math.pow(2, wsTry++)));
+  };
+}
 function status(t, cls) { $("status").textContent = t; if (cls !== undefined) document.body.className = cls; }
 function stepSet(id, cls, label) { const e = $(id); e.className = "st " + cls; if (label) e.querySelector("b").textContent = label; }
 function showHeard(t) {
@@ -291,17 +317,16 @@ function startRec() {
     for (let a = 0; a < r.length; a++)                           // all alternatives: accents confuse the best guess
       if (ws && ws.readyState === 1) ws.send(JSON.stringify({ text: r[a].transcript, final: r.isFinal, alt: a }));
   };
-  rec.onerror = () => {};
-  rec.onend = () => { if (rec === mine) { rec = null; if (armed) startRec(); } };   // keep listening forever
+  rec.onstart = () => { recOn = true; setLive(); };
+  rec.onerror = ev => { if (ev && (ev.error === "not-allowed" || ev.error === "service-not-allowed")) status("Microphone blocked. Allow it, or use the PIN backup below.", ""); };
+  rec.onend = () => { recOn = false; setLive(); if (rec === mine) { rec = null; if (armed) setTimeout(startRec, 150); } };   // keep listening forever
   try { rec.start(); } catch (e) { rec = null; }
 }
 
 async function arm() {
   if (armed) return;
   armed = true; $("wrap").className = "wrap"; status("Listening…", "");
-  ws = new WebSocket((location.protocol === "https:" ? "wss://" : "ws://") + location.host + "/ws/alert");
-  ws.onmessage = onMsg;
-  ws.onclose = () => { if (armed) { armed = false; $("wrap").className = "wrap off"; status("Disconnected. Tap to re-arm.", ""); } };
+  connectWs();
   startRec();
   try {                                                          // level meter only
     micStream = await navigator.mediaDevices.getUserMedia({ audio:true });
@@ -348,5 +373,6 @@ $("login").onclick = async () => {
 </script>
 <script src="/static/alert-popup.js"></script>
 <script src="/static/flight.js?v=2"></script>
+<script src="/static/cockpit.js"></script>
 </body>
 </html>

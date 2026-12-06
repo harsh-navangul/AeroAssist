@@ -516,6 +516,7 @@ function setState(s) {
   $("stText").textContent = s === "idle" ? idleText() : STATES[s];
   $("trState").textContent = TR_STATES[s];
   if (s === "listening" || s === "hearing") srStart(); else srStop();   // browser recognizer only while the pilot's turn
+  if (s === "thinking" || s === "speaking") stopListenStart(); else stopListenStop();   // STOP-WHILE-SPEAKING
 }
 
 /* ------------------------------ recent activity ------------------------------ */
@@ -939,7 +940,7 @@ function gateSend(buf) {
 function stopLive(keepText) {
   liveStarting = false; liveTok++;
   const wasLive = ready || !!ws || !!micStream;
-  ready = false; turnDone = false; srWanted = false; srStop();
+  ready = false; turnDone = false; srWanted = false; srStop(); stopListenStop();
   if (ws) { ws.onclose = null; try { ws.send(JSON.stringify({ type:"mic_off" })); } catch (e) {} ws.close(); ws = null; }
   if (micStream) { micStream.getTracks().forEach(t => t.stop()); micStream = null; }
   flushPlayback();
@@ -1125,9 +1126,33 @@ function applyReplyVoice() {
 
 $("replyVoice").addEventListener("change", applyReplyVoice);
 
+const STOP_RE = [
+  /\b(?:ok|okay|okey|okie|o\.k\.)[\s,.\-]*(?:aero|era|arrow|aira|airo|aeru|eros?)\s*-?\s*(?:assist\w*|asist\w*|assis|sist|assess)/i,
+  /\b(?:stop|cancel)[\s,.\-]+(?:aero|era|arrow|aira|airo)\s*-?\s*(?:assist\w*|asist\w*|assis|sist)/i,
+  /\b(?:aero|era|arrow|aira|airo)\s*-?\s*(?:assist\w*|asist\w*|assis|sist)[\s,.\-]+(?:stop|cancel)\b/i
+];
 function isStopPhrase(text) {
-  return typeof text === "string" &&
-    /\b(?:ok|okay)\s+aero\s*assist(?:ant)?\b/i.test(text);
+  return typeof text === "string" && STOP_RE.some(re => re.test(text));
+}
+
+/* STOP-WHILE-SPEAKING: a second, stop-only recogniser runs while the assistant is thinking or speaking
+   (the normal one is off then). It hears nothing but the stop phrase and sends nothing to the server. */
+var stopRec = null;
+function stopListenStart() {
+  if (!SR || stopRec) return;
+  const r = new SR(); stopRec = r;
+  r.lang = $("lang").value; r.continuous = true; r.interimResults = true; r.maxAlternatives = 3;
+  r.onresult = ev => {
+    for (let i = ev.resultIndex; i < ev.results.length; i++)
+      for (let j = 0; j < ev.results[i].length; j++)
+        if (isStopPhrase(ev.results[i][j].transcript)) { stopListenStop(); stopAssistantByVoice(); return; }
+  };
+  r.onerror = () => {};
+  r.onend = () => { if (stopRec === r) { stopRec = null; if (uiState === "thinking" || uiState === "speaking") stopListenStart(); } };
+  try { r.start(); } catch (e) { stopRec = null; }
+}
+function stopListenStop() {
+  if (stopRec) { const r = stopRec; stopRec = null; r.onend = null; try { r.abort(); } catch (e) {} }
 }
 
 function stopAssistantByVoice() {
@@ -1201,5 +1226,6 @@ window.addEventListener("load", () => {
 <script src="/static/choices.js?v=2"></script>
 <script src="/static/checklist.js?v=2"></script>
 <script src="/static/flight.js?v=2"></script>
+<script src="/static/cockpit.js"></script>
 </body>
 </html>
