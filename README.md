@@ -18,3 +18,6 @@ Auth uses Application Default Credentials. No API key.
 
 ## Old versions
 Backups of earlier files are in git history: `git tag backups-snapshot` is the commit that still has them.
+
+## Search index
+`data/chroma/` is not committed. Build it with `python scripts/ingest_master.py` (needs Vertex AI credentials).
