@@ -44,9 +44,13 @@ DEDUP_SECONDS = 20     # the same alert type is never sent twice within this tim
 SYSTEM = """You are the voice of AEROASSIST, a decision-support tool for airline pilots.
 You have NO aviation knowledge of your own to share.
 For EVERY pilot utterance, even if you are not sure it is a question: call ask_approved_docs
-exactly once, passing the pilot's words as spoken, in the language spoken. Say nothing
+exactly once, passing the pilot's words as spoken, in the language spoken, plus the language argument (the English name of the language spoken, e.g. Hindi,
+Marathi, English, Spanish; Hinglish for Hindi written in English letters). Say nothing
 while you wait for it.
 When it returns, read its "reply" field aloud word for word, in the reply's own language.
+The pilot may switch language at any time (for example English to Hindi and back). Always pass their new
+words in the language they were spoken in, and always speak in the language of the reply you get back.
+Never translate the reply into another language yourself, and never answer in English by default.
 Speak at a brisk, fast pace, calm and clear, with no pauses, no greeting and no filler.
 If the reply is empty, stay completely silent.
 If the pilot talks while you are speaking, stop at once and treat their words as a new
@@ -67,7 +71,10 @@ ASK_TOOL = types.Tool(function_declarations=[types.FunctionDeclaration(
         type="OBJECT",
         properties={"concern": types.Schema(
             type="STRING",
-            description="The pilot's words as spoken, same language, not translated.")},
+            description="The pilot's words as spoken, same language, not translated."),
+            "language": types.Schema(
+                type="STRING",
+                description="English name of the language the pilot spoke, e.g. Hindi, English, Spanish.")},
         required=["concern"]))])
 
 SPEAK_ONLY = "Speak the reply field word for word, fast. Add nothing."
@@ -249,6 +256,7 @@ async def _answer_tools(ws: WebSocket, session, state: dict, calls, g: str) -> N
         t0 = time.time()
         # work on a copy: if the pilot speaks again before this finishes, the copy is thrown away
         snapshot = copy.deepcopy(state.setdefault("conversation", {}))
+        agent.LANG_OVERRIDE.set(str((fc.args or {}).get("language", "")).strip()[:20])
         try:
             result = await asyncio.to_thread(
                 agent.conversation_ask, concern, state["aircraft"], state["hint"], snapshot)
@@ -264,6 +272,7 @@ async def _answer_tools(ws: WebSocket, session, state: dict, calls, g: str) -> N
         conv = state["conversation"]
         conv.clear()
         conv.update(snapshot)
+        logging.getLogger("uvicorn.error").warning("LAT total %d ms status=%s", int((time.time() - t0) * 1000), result.get("status"))
         audit("pilot", "ask_voice",
               f'{result["status"]} | {state["aircraft"]} | {concern[:200]}')
         await _send(ws, type="result", heard=voice_codes.redact(concern, final=True), result=result,
@@ -273,7 +282,10 @@ async def _answer_tools(ws: WebSocket, session, state: dict, calls, g: str) -> N
             state["watchers"].add(asyncio.create_task(_watch_ack(ws, result["new_alert_id"])))
         responses.append(types.FunctionResponse(
             id=fc.id, name=fc.name,
-            response={"reply": result.get("speak") or result["reply"], "instruction": SPEAK_ONLY}))
+            response={"reply": result.get("speak") or result["reply"],
+                      "language": result.get("language", ""),
+                      "instruction": SPEAK_ONLY + " Speak it in " + (result.get("language") or "the language of the reply")
+                      + ", with the natural native accent of that language. Do not speak English unless the reply is English."}))
     if responses:
         try:
             await session.send_tool_response(function_responses=responses)

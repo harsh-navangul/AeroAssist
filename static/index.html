@@ -107,7 +107,7 @@
   .mic:disabled { opacity:.6; cursor:default; }
   .mic svg { width:50px; height:50px; fill:none; stroke:#fff; stroke-width:2; stroke-linecap:round; stroke-linejoin:round; }
   .mic .i-stop { display:none; fill:#fff; stroke:none; } .mic.on .i-mic { display:none; } .mic.on .i-stop { display:block; }
-  .mic.wait { opacity:.65; pointer-events:none; }
+  .mic.wait { opacity:.65; }
 
   .v-title { margin:2px 0 0; font-size:28px; font-weight:600; }
   .v-sub { color:#b7c9db; font-size:18px; margin-top:4px; }
@@ -262,6 +262,21 @@
     .fimg { position:static; display:block; width:170px; margin:6px auto 0; }
     .v-actions .btn { width:100%; }
   }
+  #wakeButton { display:none !important; }
+  /* SMOOTH-MIC: icons cross-fade, instant press feedback, gentle pulse while connecting */
+  .mic svg { grid-area:1/1; transition:opacity .18s ease, transform .22s cubic-bezier(.2,.9,.3,1.2); }
+  .mic .i-mic, .mic .i-stop { display:block !important; }
+  .mic .i-mic { opacity:1; transform:scale(1); }
+  .mic .i-stop { opacity:0; transform:scale(.55); }
+  .mic.on .i-mic { opacity:0; transform:scale(.55); }
+  .mic.on .i-stop { opacity:1; transform:scale(1); }
+  .mic:active { filter:brightness(1.25); }
+  .mic.wait { opacity:1 !important; animation:micwait 1s ease-in-out infinite; }
+  @keyframes micwait { 50% { box-shadow:0 0 0 12px rgba(47,216,238,.22), 0 0 46px rgba(47,216,238,.7), inset 0 0 34px rgba(47,216,238,.35); } }
+  /* CLICK-FIX: the decorative rings sat on top of the button and swallowed the tap */
+  .micwrap::before, .micwrap::after, .stage canvas { pointer-events:none; }
+  .micwrap { z-index:3; }
+  .mic { z-index:2; cursor:pointer; }
 </style>
 </head>
 <body>
@@ -375,14 +390,14 @@
             <canvas id="orb"></canvas>
             <div class="micwrap">
               <button id="mic" class="mic" title="Speak" aria-label="Start or stop voice">
-                <svg class="i-mic" viewBox="0 0 24 24"><use href="#i-micbig"/></svg>
-                <svg class="i-stop" viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="2.5"/></svg>
+                <svg class="i-mic" viewBox="0 0 24 24"><path d="M8 5.5v13l11-6.5z" fill="#fff" stroke="#fff" stroke-width="1.5" stroke-linejoin="round"/></svg>
+                <svg class="i-stop" viewBox="0 0 24 24"><rect x="6.5" y="5" width="4" height="14" rx="1.3"/><rect x="13.5" y="5" width="4" height="14" rx="1.3"/></svg>
               </button>
             </div>
           </div>
 
           <div class="v-title">Tap and speak</div>
-          <div class="v-sub">Describe the concern, in any language.</div>
+          <div class="v-sub">Describe the concern, in any language.<br>Tap ▶ or say “Hey AeroAssist” to start · tap ❚❚ or say “Okay AeroAssist” to stop.</div>
 
           <div class="v-actions">
             <button type="button" id="wakeButton" class="btn wake"><svg class="ico"><use href="#i-wave"/></svg><span id="wakeLabel">Enable Hey AeroAssist</span></button>
@@ -860,36 +875,69 @@ $("lang").addEventListener("change", () => {
 });
 
 /* ------------------------------ start / stop ------------------------------ */
+let liveTok = 0;
 async function startLive() {
-  $("mic").classList.add("wait"); setState("connecting");
+  const tok = ++liveTok;
+  $("mic").classList.add("wait", "on"); setState("connecting");       // instant feedback on the tap
+  liveStarting = true;
+  if (wakeEnabled) { cancelWake(); await new Promise(r => setTimeout(r, 120)); }   // let the wake recogniser release the mic
   sessionAnswers = 0;
   try {
-    micStream = await navigator.mediaDevices.getUserMedia({ audio:
-      { channelCount:1, echoCancellation:true, noiseSuppression:true, autoGainControl:true } });
-    micCtx = new AudioContext({ sampleRate: 16000, latencyHint: "interactive" });
-    playCtx = new AudioContext({ sampleRate: 24000, latencyHint: "interactive" });
-    outAn = playCtx.createAnalyser(); outAn.fftSize = 128; outAn.smoothingTimeConstant = 0.6; outAn.connect(playCtx.destination);
-    await micCtx.audioWorklet.addModule(URL.createObjectURL(new Blob([WORKLET], { type: "application/javascript" })));
+    curGender = "male"; f0s = []; decided = false;
+    // open the server connection and the microphone at the same time
     ws = new WebSocket((location.protocol === "https:" ? "wss://" : "ws://") + location.host +
       "/ws/live?aircraft=" + encodeURIComponent($("aircraft").value));
     ws.binaryType = "arraybuffer";
     ws.onmessage = onLive;
     ws.onclose = () => stopLive(true);
-    await new Promise((res, rej) => { ws.onopen = res; ws.onerror = () => rej(new Error("connection failed"));
-                                      setTimeout(() => rej(new Error("timeout")), 8000); });
-    curGender = "male"; f0s = []; decided = false;
+    const opened = new Promise((res, rej) => { ws.onopen = res; ws.onerror = () => rej(new Error("connection failed"));
+                                               setTimeout(() => rej(new Error("timeout")), 8000); });
+    opened.catch(() => {});
+    const stream = await navigator.mediaDevices.getUserMedia({ audio:
+      { channelCount:1, echoCancellation:true, noiseSuppression:true, autoGainControl:true, voiceIsolation:true } });
+    if (tok !== liveTok) { stream.getTracks().forEach(t => t.stop()); return; }      // tapped stop meanwhile
+    micStream = stream;
+    micCtx = new AudioContext({ sampleRate: 16000, latencyHint: "interactive" });
+    playCtx = new AudioContext({ sampleRate: 24000, latencyHint: "interactive" }); micCtx.resume().catch(() => {}); playCtx.resume().catch(() => {});
+    outAn = playCtx.createAnalyser(); outAn.fftSize = 128; outAn.smoothingTimeConstant = 0.6; outAn.connect(playCtx.destination);
+    await micCtx.audioWorklet.addModule(URL.createObjectURL(new Blob([WORKLET], { type: "application/javascript" })));
+    await opened;
+    if (tok !== liveTok) return;
     micNode = new AudioWorkletNode(micCtx, "pcm-capture");
-    micNode.port.onmessage = ev => { bargeCheck(ev.data); if ($("replyVoice").value === "auto") onChunk(ev.data); else noteAudio(ev.data); if (ready && ws && ws.readyState === 1) ws.send(ev.data); };
+    micNode.port.onmessage = ev => { bargeCheck(ev.data); if ($("replyVoice").value === "auto") onChunk(ev.data); else noteAudio(ev.data); if (ready && ws && ws.readyState === 1) gateSend(ev.data); };
     const src = micCtx.createMediaStreamSource(micStream);
     analyser = micCtx.createAnalyser(); analyser.fftSize = 128; analyser.smoothingTimeConstant = 0.7;
     src.connect(micNode); src.connect(analyser);       // neither is routed to the speakers
     addActivity("Listening session started", "Voice session connected", "mic");
+    liveStarting = false;
   } catch (err) {
+    if (tok !== liveTok) return;
+    liveStarting = false;
+    sec("Voice unavailable: " + err.message);
     stopLive(true);
     showTx("", { placeholder: "Voice unavailable (" + err.message + "). Type your concern instead." });
   }
 }
+/* NOISE-GATE: adaptive noise floor; only speech-level audio (plus a short tail) goes to Gemini */
+let nFloor = 250, gateOpenUntil = 0, gatePrev = null;
+function gateSend(buf) {
+  const s = new Int16Array(buf);
+  let e = 0; for (let i = 0; i < s.length; i++) e += s[i] * s[i];
+  const rms = Math.sqrt(e / Math.max(1, s.length));
+  const now = performance.now();
+  const thr = Math.min(Math.max(380, nFloor * 2.3), 4500);
+  const wasClosed = now >= gateOpenUntil;
+  if (rms > thr) {
+    if (wasClosed && gatePrev) ws.send(gatePrev);               // keep the first syllable
+    gateOpenUntil = now + 600;
+  } else if (wasClosed) {
+    nFloor += (rms - nFloor) * 0.05;                            // learn the noise level while nobody speaks
+  }
+  gatePrev = buf;
+  ws.send(now < gateOpenUntil ? buf : new ArrayBuffer(buf.byteLength));   // silence keeps the timing intact
+}
 function stopLive(keepText) {
+  liveStarting = false; liveTok++;
   const wasLive = ready || !!ws || !!micStream;
   ready = false; turnDone = false; srWanted = false; srStop();
   if (ws) { ws.onclose = null; try { ws.send(JSON.stringify({ type:"mic_off" })); } catch (e) {} ws.close(); ws = null; }
@@ -902,9 +950,19 @@ function stopLive(keepText) {
   if (wasLive) addActivity("Listening session ended", sessionAnswers ? "Concern reviewed" : "No concern identified", "ok");
   if (keepText !== true) showTx("", { placeholder: TX_PLACEHOLDER });
 }
-$("mic").onclick = () => {
-  if (wakeEnabled) { cancelWake(); startLive(); return; }   // tapping the mic while wake-listening starts the session now
-  (ws || micStream) ? stopLive() : startLive();
+let wakeBeforeManual = false;
+$("mic").onclick = () => {                                   // manual: tap = start, tap again = stop
+  if (ws || micStream) {
+    stopLive();
+    if (wakeBeforeManual) {                                  // wake listening goes back on if it was on before
+      wakeBeforeManual = false;
+      setTimeout(() => { if (!wakeEnabled && !ws && !micStream) $("wakeButton").click(); }, 500);
+    }
+    return;
+  }
+  wakeBeforeManual = wakeEnabled;
+  if (wakeEnabled) cancelWake();                             // only one recogniser may use the mic at a time
+  startLive();
 };
 $("aircraft").addEventListener("change", () => {
   if (ws && ws.readyState === 1) ws.send(JSON.stringify({ type:"aircraft", value:$("aircraft").value }));
@@ -923,99 +981,86 @@ function noteAudio(buf) {
 }
 
 /* ------------------------------ wake word ("Hey AeroAssist") ------------------------------ */
+/* WAKE-AUTO: wake listening is always on; it restarts by itself and tolerates mis-heard variants */
 let wakeRecognizer = null;
 let wakeEnabled = false;
 let wakeDetected = false;
+let wakeWanted = true;
+let liveStarting = false;
+const WAKE_RE = /\b(aero|era|arrow|aira|airo|aeru|eros?)\s*-?\s*(assist\w*|asist\w*|assis|sist|assess)\b/i;
+const OKAY_RE = /\b(ok|okay|o\.k\.|okey)\b/i;
+function lev(a, b) {
+  const d = Array.from({ length: a.length + 1 }, (_, i) => [i]);
+  for (let j = 1; j <= b.length; j++) d[0][j] = j;
+  for (let i = 1; i <= a.length; i++) for (let j = 1; j <= b.length; j++)
+    d[i][j] = Math.min(d[i-1][j] + 1, d[i][j-1] + 1, d[i-1][j-1] + (a[i-1] === b[j-1] ? 0 : 1));
+  return d[a.length][b.length];
+}
+function wakeMatch(heard) {
+  if (OKAY_RE.test(heard)) return false;
+  if (WAKE_RE.test(heard)) return true;
+  const s = heard.toLowerCase().replace(/[^a-z]/g, "");
+  for (let n = 8; n <= 12; n++) for (let i = 0; i + n <= s.length; i++)
+    if (lev(s.substr(i, n), "aeroassist") <= 2) return true;      // noisy / accented mis-hearings
+  return false;
+}
 
 function setWake(label, on) {
   $("wakeLabel").textContent = label;
   $("wakeButton").classList.toggle("on", !!on);
   if (uiState === "idle") $("stText").textContent = idleText();
 }
-function cancelWake() {                       // stop the wake recogniser silently (no toast, no auto-start)
+function cancelWake() {                       // stop the wake recogniser silently
   const l = wakeRecognizer;
   wakeRecognizer = null; wakeEnabled = false; wakeDetected = false;
   if (l) { l.onend = null; l.onerror = null; try { l.abort(); } catch (e) {} }
   setWake("Enable Hey AeroAssist", false);
 }
 
-$("wakeButton").addEventListener("click", () => {
-  if (wakeEnabled) {
-    wakeEnabled = false;
-    wakeDetected = false;
-    if (wakeRecognizer) wakeRecognizer.stop();
-    return;
-  }
-
-  if (ws || micStream) {
-    sec("Stop the active microphone before enabling wake listening.");
-    return;
-  }
-
-  if (!SR) {
-    sec("Wake listening is unavailable in this browser. Try Chrome or Edge.");
-    return;
-  }
-
+function armWake() {
+  if (wakeEnabled || ws || micStream || liveStarting || !SR) return;
   const listener = new SR();
+  listener.lang = "en-IN";
+  listener.continuous = true;
+  listener.interimResults = true;
+  listener.maxAlternatives = 5;
   wakeRecognizer = listener;
   wakeEnabled = true;
   wakeDetected = false;
   setWake("Stop Wake Listening", true);
 
-  listener.lang = "en-IN";
-  listener.continuous = true;
-  listener.interimResults = true;
-
   listener.onresult = event => {
     if (!wakeEnabled || wakeDetected) return;
-
     for (let i = event.resultIndex; i < event.results.length; i++) {
-      const heard = event.results[i][0].transcript;
-
-      if (/\bhey\s+aero\s*assist\b/i.test(heard)) {
-        wakeDetected = true;
-        setWake("Starting assistant...", true);
-        addActivity("Wake word detected", "“Hey AeroAssist”", "mic");
-        listener.stop();
-        break;
+      for (let k = 0; k < event.results[i].length; k++) {
+        const heard = event.results[i][k].transcript;
+        if (wakeMatch(heard)) {
+          wakeDetected = true;
+          setWake("Starting assistant...", true);
+          addActivity("Wake word detected", "“Hey AeroAssist”", "mic");
+          try { listener.stop(); } catch (e) {}
+          return;
+        }
       }
     }
   };
-
-  listener.onerror = event => {
-    wakeEnabled = false;
-    wakeDetected = false;
-    setWake("Enable Hey AeroAssist", false);
-    sec("Wake listening error: " + event.error + ". Check microphone permission.");
-  };
-
+  listener.onerror = () => {};                // onend follows; the watchdog below re-arms
   listener.onend = () => {
     if (wakeRecognizer !== listener) return;
-
     const startAssistant = wakeEnabled && wakeDetected;
     wakeRecognizer = null;
     wakeEnabled = false;
     wakeDetected = false;
     setWake("Enable Hey AeroAssist", false);
-
-    if (startAssistant) {
-      startLive();
-    } else {
-      sec("Wake listening stopped. Enable it again when needed.");
-    }
+    if (startAssistant) startLive();
   };
+  try { listener.start(); }
+  catch (e) { wakeRecognizer = null; wakeEnabled = false; setWake("Enable Hey AeroAssist", false); }
+}
 
-  try {
-    listener.start();
-    sec("Listening for Hey AeroAssist.");
-  } catch (error) {
-    wakeRecognizer = null;
-    wakeEnabled = false;
-    setWake("Enable Hey AeroAssist", false);
-    sec("Could not start wake listening: " + error.message);
-  }
-});
+$("wakeButton").addEventListener("click", armWake);          // kept for older code paths
+setInterval(() => { if (wakeWanted && !wakeEnabled && !ws && !micStream && !liveStarting) armWake(); }, 1500);   // watchdog
+["pointerdown", "keydown"].forEach(ev => document.addEventListener(ev, () => { if (wakeWanted) armWake(); }));
 
 
 /* ------------------------------ English subtitle ------------------------------ */
@@ -1154,7 +1199,7 @@ window.addEventListener("load", () => {
 </script>
 <script src="/static/alert-popup.js"></script>
 <script src="/static/choices.js?v=2"></script>
-<script src="/static/checklist.js?v=1"></script>
+<script src="/static/checklist.js?v=2"></script>
 <script src="/static/flight.js?v=2"></script>
 </body>
 </html>

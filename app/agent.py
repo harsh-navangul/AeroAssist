@@ -800,3 +800,413 @@ def conversation_ask(text: str, aircraft: str, hint: str, conversation: dict) ->
     except Exception:
         _logging.getLogger("uvicorn.error").exception("citation failed")
     return r
+
+
+# ===== MULTILANG: reply in the language of the pilot's LATEST message (switching mid-conversation works) =====
+import functools as _ft
+
+_EXTRA_SCRIPTS = [("Japanese", "\u3040", "\u30ff"), ("Chinese", "\u4e00", "\u9fff"), ("Korean", "\uac00", "\ud7af"),
+                  ("Gujarati", "\u0a80", "\u0aff"), ("Punjabi", "\u0a00", "\u0a7f"), ("Malayalam", "\u0d00", "\u0d7f"),
+                  ("Odia", "\u0b00", "\u0b7f"), ("Arabic", "\u0600", "\u06ff"), ("Hebrew", "\u0590", "\u05ff"),
+                  ("Thai", "\u0e00", "\u0e7f"), ("Greek", "\u0370", "\u03ff"), ("Russian", "\u0400", "\u04ff")]
+_MR_WORDS = {"आहे", "आहेत", "आहात", "नाही", "माझे", "माझा", "माझी", "मला", "काय", "तुम्ही", "आणि", "मध्ये",
+             "झाले", "झाली", "झाला", "आला", "आली", "होत", "होते", "करा", "करू", "पाहिजे"}
+_HI_WORDS = {"है", "हैं", "नहीं", "में", "मेरा", "मेरी", "मेरे", "क्या", "और", "रहा", "रही", "रहे", "को", "से", "पर",
+             "हुआ", "हुई", "गया", "गई", "था", "थी", "हो", "करो", "कर", "मुझे", "आप", "है।"}
+_EN_WORDS = set("""the a an is are was were be been to of and or in on at for with my our your i we you it its this
+that there here not no yes ok okay what why how when where which do does did have has had can could will would should
+please engine engines fire smoke warning caution ecam fault failure failed hydraulic fuel oil pressure temperature
+vibration light lights flap flaps slat slats gear brake brakes landing takeoff approach cabin bleed pack apu generator
+electrical elec smell indication message display checklist procedure steps step confirm cancel unable verified seen
+alert help stop next continue again repeat low high left right both over under after before still sure number one two
+three four five six seven eight nine zero on off ng n1 n2 egt eng""".split())
+
+
+@_ft.lru_cache(maxsize=512)
+def _latin_lang(text: str) -> str:
+    """Latin-script text that is not obviously English: ask the model once (cached)."""
+    try:
+        raw = _gen("What language is this text written in? Reply with ONE word: the English name of the language "
+                   "(for example Spanish, French, German, Italian, Portuguese, Indonesian, Turkish, Marathi, Tamil). "
+                   "If it is Hindi written in English letters, reply Hinglish. If English, reply English.\n\n" + text)
+    except Exception:
+        return "English"
+    first = raw.splitlines()[0] if raw else ""
+    w = re.sub(r"[^A-Za-z -]", "", first).strip()
+    if not w or len(w) > 20:
+        return "English"
+    return "Hinglish" if w.lower() == "hindi" else w.title()
+
+
+def detect_language(text: str, hint: str = "") -> str:
+    h = HINTS.get((hint or "")[:2].lower(), "")
+    t = text or ""
+    dev = [ch for ch in t if "\u0900" <= ch <= "\u097f"]
+    if dev:                                              # Hindi vs Marathi: by words, the dropdown only breaks a tie
+        toks = set(re.findall(r"[\u0900-\u097f]+", t))
+        mr, hi = len(toks & _MR_WORDS), len(toks & _HI_WORDS)
+        if mr != hi:
+            return "Marathi" if mr > hi else "Hindi"
+        return "Marathi" if h == "Marathi" else "Hindi"
+    for name, lo, hi_ in SCRIPTS + _EXTRA_SCRIPTS:
+        if any(lo <= ch <= hi_ for ch in t):
+            return name
+    words = re.findall(r"[^\W\d_]+", t.lower())
+    if len(words) <= 2:
+        return "English"
+    accented = any(ord(ch) > 127 for ch in t)
+    known = sum(w in _EN_WORDS for w in words)
+    if not accented and known / len(words) >= 0.5:
+        return "English"
+    return _latin_lang(" ".join(words)[:200])
+
+
+def _gen_big(prompt: str) -> str:
+    """Like _gen but with room for a long answer."""
+    global _think_i
+    while True:
+        try:
+            th = _THINK[_think_i]()
+            kw = dict(temperature=0, max_output_tokens=2500)
+            if th is not None:
+                kw["thinking_config"] = th
+            r = config.text_client().models.generate_content(
+                model=config.TEXT_MODEL, contents=prompt, config=types.GenerateContentConfig(**kw))
+            return (r.text or "").strip()
+        except Exception:
+            if _think_i >= len(_THINK) - 1:
+                raise
+            _think_i += 1
+
+
+_SEP = "<<<>>>"
+
+
+def _translate_result(r: dict, lang: str) -> dict:
+    vals = []
+    for k in ("reply", "speak", "question"):
+        v = r.get(k)
+        if isinstance(v, str) and v.strip() and v not in vals:
+            vals.append(v)
+    opts = r.get("options") if isinstance(r.get("options"), list) else []
+    for o in opts:
+        if isinstance(o, str) and o.strip() and o not in vals:
+            vals.append(o)
+    if not vals:
+        return r
+    head = (f"Translate into {lang}. Keep aviation terms, ECAM wording, abbreviations, numbers, step numbers, the word "
+            f"UNABLE, section and page references, and line breaks exactly as they are. Do not add, remove or "
+            f"explain anything. The text has {len(vals)} part(s) separated by a line containing only {_SEP}. "
+            f"Translate each part and keep the {_SEP} separator lines. Reply with the translation only.\n\n")
+    out = [x.strip() for x in _gen_big(head + ("\n" + _SEP + "\n").join(vals)).split(_SEP)]
+    if len(out) != len(vals) or not all(out):
+        out = [_gen_big(f"Translate into {lang}. Keep aviation terms, abbreviations, numbers and line breaks exactly. "
+                        f"Reply with the translation only.\n\n{v}") for v in vals]
+    m = dict(zip(vals, out))
+    r = dict(r)
+    for k in ("reply", "speak", "question"):
+        if isinstance(r.get(k), str) and r[k] in m:
+            r[k] = m[r[k]]
+    if opts:
+        r["options"] = [m.get(o, o) if isinstance(o, str) else o for o in opts]
+    r["language"] = lang
+    return r
+
+
+def _turn_lang(text: str, hint: str, conv: dict) -> str:
+    t = (text or "").strip()
+    latin_only = not any(ord(c) > 0x24F for c in t)
+    if latin_only and len(re.findall(r"\w+", t)) <= 3 and conv.get("_lang"):
+        return conv["_lang"]                              # "yes" / "no" / "not sure": keep the current language
+    return detect_language(t, hint)
+
+
+def _same_lang(a: str, b: str) -> bool:
+    a, b = (a or "").lower(), (b or "").lower()
+    return a == b or (a in ("english", "hinglish", "") and b in ("english", "hinglish"))
+
+
+_conversation_ask_pre_multilang = conversation_ask
+
+
+def conversation_ask(text: str, aircraft: str, hint: str, conversation: dict) -> dict:
+    want = _turn_lang(text, hint, conversation)
+    r = _conversation_ask_pre_multilang(text, aircraft, hint, conversation)
+    try:
+        if r and not _same_lang(r.get("language"), want):
+            r = _translate_result(r, want)
+        elif r and want not in ("English", "Hinglish"):
+            r["language"] = want
+    except Exception:
+        _logging.getLogger("uvicorn.error").exception("multilang translate failed")
+    conversation["_lang"] = want
+    return r
+
+
+# ===== SPEED-UP: fewer / parallel / cached model calls, warm start, per-step timing in the log =====
+import contextvars as _cv
+import threading as _th
+import time as _time
+from concurrent.futures import ThreadPoolExecutor as _TPE
+
+LANG_OVERRIDE = _cv.ContextVar("aeroassist_lang", default="")     # set by live.py: the language Gemini heard
+_log = _logging.getLogger("uvicorn.error")
+
+
+def _timed(fn, label):
+    def w(*a, **k):
+        t = _time.time()
+        try:
+            return fn(*a, **k)
+        finally:
+            _log.warning("LAT %s %d ms", label, (_time.time() - t) * 1000)
+    return w
+
+
+# 1) the voice model already knows which language it heard: no extra model call to detect it
+_detect_language_pre_speed = detect_language
+
+
+def detect_language(text: str, hint: str = "") -> str:
+    ov = (LANG_OVERRIDE.get() or "").strip()
+    if re.fullmatch(r"[A-Za-z][A-Za-z \-]{2,19}", ov):
+        low = ov.lower()
+        if "english" in low:
+            return "English"
+        return "Hinglish" if low == "hinglish" else ov.title()
+    return _detect_language_pre_speed(text, hint)
+
+
+# 2) cache the tap-option / translated question for a manual follow-up question
+_QWO = {}
+_question_with_options_pre_speed = _question_with_options
+
+
+def _question_with_options(q: str, lang: str):
+    k = (q, lang)
+    if k not in _QWO:
+        if len(_QWO) > 300:
+            _QWO.clear()
+        _QWO[k] = _question_with_options_pre_speed(q, lang)
+    a, b = _QWO[k]
+    return a, list(b)
+
+
+# 3) cached English search query (also re-wired into the checklist engine)
+_to_english = _ft.lru_cache(maxsize=512)(_timed(_to_english, "to_english"))
+_gen = _timed(_gen, "gen")
+_cl.configure(_gen, _to_english)
+
+# 4) non-English text: search with the original words AND an English rewrite at the same time
+_POOL = _TPE(max_workers=4)
+_search_pre_speed = rag.search_docs
+
+
+def _search_fast(query: str, aircraft: str, top_k: int = 3) -> dict:
+    if query.isascii() or len(query) > 400:
+        return _search_pre_speed(query, aircraft, top_k)
+
+    def via_english():
+        en = _to_english(query)
+        return _search_pre_speed(en, aircraft, top_k) if en and en != query else None
+
+    f2 = _POOL.submit(via_english)
+    a = _search_pre_speed(query, aircraft, top_k)
+    if a["status"] == "ok" and (a["best_score"] or 0) >= 0.72:
+        return a                                         # confident already: do not wait
+    try:
+        b = f2.result(timeout=8)
+    except Exception:
+        b = None
+    ok = [x for x in (a, b) if x and x["status"] == "ok"]
+    return max(ok, key=lambda x: x["best_score"] or 0) if ok else a
+
+
+rag.search_docs = _timed(_search_fast, "search")
+
+
+# 5) warm start: first question no longer pays for cold connections
+def _prewarm():
+    try:
+        _gen("Reply with OK.")
+        rag._embed_q("engine fire")
+        rag.search_docs("engine fire", "A320neo")
+    except Exception:
+        _log.warning("prewarm skipped", exc_info=True)
+
+
+try:
+    rag._collection()
+except Exception:
+    pass
+_th.Thread(target=_prewarm, daemon=True).start()
+
+
+# ===== FULL-TRANSLATE: every reply, checklist card and button follows the language of the latest utterance =====
+import copy as _copy
+
+_LABELS = {
+    "sec": "Section", "pg": "page", "sheet": "verification sheet", "v": "Verified", "altv": "Verified (alternate)",
+    "failed_b": "FAILED", "alt_b": "Not verified · alternate", "cxl_b": "Cancelled · alternate", "now": "NOW",
+    "step": "Step", "confirm": "Confirm", "alternate": "Alternate", "failed": "Failed", "level": "Level",
+    "btn_no": "Not seen", "btn_cx": "Cancel step", "btn_av": "Alternate verified", "btn_af": "Alternate failed",
+    "stop_chk": "STOP-RULE CHECK", "yes": "Yes", "no": "No",
+    "ssp_tick": "SAFE-STATE PICTURE · tick what the display shows", "conf_pic": "Confirm picture", "score": "Score",
+    "escal": "Entry escalation", "stop_app": "STOP-RULE applied", "open_h": "OPEN ITEMS AND SOLUTIONS",
+    "failed_w": "FAILED", "ssp_h": "SAFE-STATE PICTURE", "not_shown": "NOT shown",
+    "ret": "Return to the matching step.", "confirmed": "Confirmed", "fb_h": "UNIVERSAL FALLBACK (manual 12.5)",
+    "if_not": "If not", "mayday_h": "MAYDAY TEMPLATE · the pilot transmits",
+    "alerted": "Ground team alerted automatically", "alert": "Alert", "flight": "Flight", "not_set": "NOT SET",
+    "flight_unset": "Flight name and ID NOT SET (use the Flight panel)",
+}
+_TR_CACHE = {}
+_TR_PROMPT = ("Translate each part into {lang}. Keep aviation terms, ECAM wording, abbreviations, numbers, step "
+              "numbers, section and page references and symbols exactly as they are. Do not add, remove or explain "
+              "anything. The text has {n} part(s) separated by a line containing only <<<>>>. Keep those separator "
+              "lines. Reply with the translation only.\n\n")
+
+
+def _tr_many(strings, lang: str) -> dict:
+    """Translate short strings in one call; results are cached per (language, text)."""
+    need = [x for x in dict.fromkeys(strings) if isinstance(x, str) and x.strip() and (lang, x) not in _TR_CACHE]
+    for i in range(0, len(need), 45):
+        part = need[i:i + 45]
+        try:
+            out = [x.strip() for x in _gen_big(_TR_PROMPT.format(lang=lang, n=len(part))
+                                               + "\n<<<>>>\n".join(part)).split("<<<>>>")]
+            if len(out) != len(part) or not all(out):
+                raise ValueError("part count changed")
+        except Exception:
+            out = []
+            for x in part:
+                try:
+                    out.append(_gen_big(f"Translate into {lang}. Keep aviation terms, abbreviations and numbers "
+                                        f"exactly. Reply with the translation only.\n\n{x}") or x)
+                except Exception:
+                    out.append(x)
+        for x, t in zip(part, out):
+            _TR_CACHE[(lang, x)] = t
+    return {x: _TR_CACHE.get((lang, x), x) for x in strings if isinstance(x, str)}
+
+
+def _localize_checklist(r: dict, lang: str) -> dict:
+    c = r.get("checklist")
+    if not c:
+        return r
+    c = _copy.deepcopy(c)
+    strs = [c.get("topic"), c.get("citation"), c.get("stop_question"), c.get("level_text"), c.get("escalation")]
+    strs += list(c.get("ssp") or []) + list(c.get("stop_notes") or []) + list(c.get("ssp_missing") or [])
+    for st in c.get("steps", []):
+        strs.append(st.get("action"))
+        if st.get("current") or st.get("status") == "FAILED":
+            strs.append(st.get("cue"))
+        if st.get("status") in ("ALT", "CXL", "FAILED"):
+            strs.append(st.get("alt"))
+    for o in c.get("open_items") or []:
+        strs += [o.get("action"), o.get("alt")]
+    for f in c.get("fallback") or []:
+        strs += [f.get("action"), f.get("cue"), f.get("alt")]
+    lab_f = _POOL.submit(_tr_many, list(_LABELS.values()), lang)
+    m = _tr_many([x for x in strs if x], lang)
+    lab = lab_f.result()
+    T = lambda x: m.get(x, x) if isinstance(x, str) else x          # noqa: E731
+    for k in ("topic", "citation", "stop_question", "level_text", "escalation"):
+        if c.get(k):
+            c[k] = T(c[k])
+    for k in ("ssp", "stop_notes", "ssp_missing"):
+        if c.get(k):
+            c[k] = [T(x) for x in c[k]]
+    for st in c.get("steps", []):
+        for k in ("action", "cue", "alt"):
+            if st.get(k):
+                st[k] = T(st[k])
+    for o in c.get("open_items") or []:
+        for k in ("action", "alt"):
+            o[k] = T(o.get(k))
+    for f in c.get("fallback") or []:
+        for k in ("action", "cue", "alt"):
+            f[k] = T(f.get(k))
+    r = dict(r)
+    r["checklist"] = c
+    r["labels"] = {k: lab.get(v, v) for k, v in _LABELS.items()}
+    return r
+
+
+def _translate_result(r: dict, lang: str, skip_reply: bool = False) -> dict:
+    vals = []
+    for k in ("reply", "speak", "question"):
+        v = r.get(k)
+        if skip_reply and k == "reply":
+            continue
+        if isinstance(v, str) and v.strip() and v not in vals:
+            vals.append(v)
+    opts = r.get("options") if isinstance(r.get("options"), list) else []
+    for o in opts:
+        if isinstance(o, str) and o.strip() and o not in vals:
+            vals.append(o)
+    r = dict(r)
+    if vals:
+        m = _tr_many(vals, lang)
+        for k in ("reply", "speak", "question"):
+            if isinstance(r.get(k), str) and r[k] in m and not (skip_reply and k == "reply"):
+                r[k] = m[r[k]]
+        if opts:
+            r["options"] = [m.get(o, o) if isinstance(o, str) else o for o in opts]
+    r["language"] = lang
+    return r
+
+
+def conversation_ask(text: str, aircraft: str, hint: str, conversation: dict) -> dict:
+    want = _turn_lang(text, hint, conversation)
+    r = _conversation_ask_pre_multilang(text, aircraft, hint, conversation)
+    try:
+        if r:
+            if not _same_lang(r.get("language"), want):
+                r = _translate_result(r, want, skip_reply=bool(r.get("checklist")))
+            elif want not in ("English", "Hinglish"):
+                r["language"] = want
+            if r.get("checklist") and want not in ("English", "Hinglish"):
+                r = _localize_checklist(r, want)
+    except Exception:
+        _logging.getLogger("uvicorn.error").exception("full translate failed")
+    conversation["_lang"] = want
+    return r
+
+
+# ===== PARALLEL-TR: the spoken line, the card and the labels are translated at the same time =====
+_POOL = _TPE(max_workers=8)
+
+
+def conversation_ask(text: str, aircraft: str, hint: str, conversation: dict) -> dict:
+    want = _turn_lang(text, hint, conversation)
+    r = _conversation_ask_pre_multilang(text, aircraft, hint, conversation)
+    try:
+        if r:
+            non_en = want not in ("English", "Hinglish")
+            f_card = _POOL.submit(_localize_checklist, r, want) if (r.get("checklist") and non_en) else None
+            if not _same_lang(r.get("language"), want):
+                out = _translate_result(r, want, skip_reply=bool(r.get("checklist")))
+            else:
+                out = dict(r)
+                if non_en:
+                    out["language"] = want
+            if f_card is not None:
+                loc = f_card.result()
+                out["checklist"], out["labels"] = loc["checklist"], loc["labels"]
+            r = out
+    except Exception:
+        _logging.getLogger("uvicorn.error").exception("translate failed")
+    conversation["_lang"] = want
+    return r
+
+
+def _prewarm_labels():
+    _time.sleep(8)
+    for lg in ("Hindi", "Marathi", "Tamil", "Telugu", "Kannada", "Bengali"):
+        try:
+            _tr_many(list(_LABELS.values()), lg)
+        except Exception:
+            pass
+
+
+_th.Thread(target=_prewarm_labels, daemon=True).start()

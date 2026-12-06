@@ -1,4 +1,5 @@
 """AEROASSIST config. Auth = Application Default Credentials (no API key)."""
+import os
 from functools import lru_cache
 
 from google import genai
@@ -6,7 +7,7 @@ from google import genai
 PROJECT = "project-f4591a89-a2cc-42ca-b73"
 
 # Text models are served from the 'global' location
-TEXT_MODEL = "gemini-3.5-flash"          # cheap dev fallback: "gemini-3.1-flash-lite"
+TEXT_MODEL = os.environ.get("AEROASSIST_TEXT_MODEL", "gemini-3.5-flash")   # faster: gemini-3.1-flash-lite
 TEXT_LOCATION = "global"
 
 # Embeddings and Live voice are served from us-central1
