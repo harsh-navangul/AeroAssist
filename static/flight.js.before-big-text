@@ -1,0 +1,39 @@
+/* FLIGHT-ALERTS: flight name and flight ID, stamped on every alert */
+(function () {
+  const KEY = "aeroassist.flight";
+  const st = document.createElement("style");
+  st.textContent = "#aa-flight{position:fixed;left:12px;bottom:12px;z-index:60;display:flex;gap:6px;align-items:center;flex-wrap:wrap;" +
+    "padding:8px 10px;border-radius:12px;border:1px solid rgba(120,170,220,.5);background:rgba(11,18,32,.92);color:#e6ecf5;font:13px system-ui,sans-serif}" +
+    "#aa-flight input{width:130px;padding:5px 8px;border-radius:8px;border:1px solid rgba(120,170,220,.5);background:rgba(20,50,76,.6);color:inherit;font:inherit}" +
+    "#aa-flight button{padding:5px 12px;border-radius:8px;border:0;background:#f5b942;color:#1a1405;font-weight:700;cursor:pointer}" +
+    "#aa-flight .ok{color:#3ecf8e;font-weight:700}";
+  document.head.appendChild(st);
+  const box = document.createElement("div"); box.id = "aa-flight";
+  const lab = document.createElement("span"); lab.textContent = "✈ Flight";
+  const n = document.createElement("input"); n.placeholder = "Flight name (e.g. Meridian 214)"; n.maxLength = 40;
+  const i = document.createElement("input"); i.placeholder = "Flight ID (e.g. MXA214)"; i.maxLength = 20;
+  const b = document.createElement("button"); b.textContent = "Save";
+  const s = document.createElement("span");
+  box.append(lab, n, i, b, s); document.body.append(box);
+
+  async function push(name, id) {
+    const r = await fetch("/api/flight", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ name, id }) });
+    return r.json();
+  }
+  b.onclick = async () => {
+    try {
+      const f = await push(n.value, i.value);
+      n.value = f.name; i.value = f.id;
+      try { localStorage.setItem(KEY, JSON.stringify(f)); } catch (e) {}
+      s.className = "ok"; s.textContent = "✓ saved"; setTimeout(() => { s.textContent = ""; }, 2500);
+    } catch (e) { s.textContent = "not saved"; }
+  };
+  (async () => {
+    let saved = null;
+    try { saved = JSON.parse(localStorage.getItem(KEY) || "null"); } catch (e) {}
+    try {
+      if (saved && (saved.name || saved.id)) { n.value = saved.name || ""; i.value = saved.id || ""; await push(saved.name, saved.id); }
+      else { const f = await (await fetch("/api/flight")).json(); n.value = f.name || ""; i.value = f.id || ""; }
+    } catch (e) {}
+  })();
+})();

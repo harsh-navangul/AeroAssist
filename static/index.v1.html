@@ -1,0 +1,425 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AEROASSIST</title>
+<style>
+  :root { --bg:#060b17; --card:rgba(18,27,47,.78); --card2:rgba(255,255,255,.035); --line:rgba(130,150,190,.18);
+          --txt:#e9eff9; --mut:#8c9bb8; --amber:#f5b942; --amber2:#ffd27a; --ok:#3ecf8e; --bad:#ff5d5d; --blue:#6aa8ff; }
+  * { box-sizing:border-box; }
+  html { color-scheme:dark; }
+  body { margin:0; color:var(--txt); min-height:100vh;
+         font:16px/1.55 Inter, system-ui, "Segoe UI", "Noto Sans", "Noto Sans Devanagari", "Noto Sans Kannada", "Noto Sans Tamil", sans-serif;
+         background:radial-gradient(900px 500px at 85% -10%, rgba(106,168,255,.13), transparent 60%),
+                    radial-gradient(700px 500px at -10% 10%, rgba(245,185,66,.09), transparent 60%), var(--bg); }
+  .wrap { max-width:860px; margin:0 auto; padding:18px 16px 70px; }
+
+  /* header */
+  header { display:flex; align-items:center; justify-content:space-between; gap:12px; flex-wrap:wrap; }
+  .brand { display:flex; align-items:center; gap:12px; }
+  .logo { width:40px; height:40px; border-radius:12px; display:grid; place-items:center;
+          background:linear-gradient(145deg, rgba(245,185,66,.25), rgba(245,185,66,.06)); border:1px solid rgba(245,185,66,.4); }
+  .logo svg { width:22px; height:22px; fill:var(--amber); }
+  h1 { margin:0; font-size:19px; letter-spacing:4px; color:var(--amber); line-height:1.1; }
+  .sub { color:var(--mut); font-size:12.5px; }
+  .tools { display:flex; gap:8px; align-items:center; }
+  select, input, a.btn { font:inherit; color:var(--txt); background:var(--card2); border:1px solid var(--line);
+          border-radius:12px; padding:9px 12px; text-decoration:none; }
+  select { cursor:pointer; padding-right:8px; }
+  select option { background:#101a30; }
+  a.alert { color:var(--bad); border-color:rgba(255,93,93,.5); font-weight:700; letter-spacing:1px; font-size:14px; }
+  a.alert:hover { background:rgba(255,93,93,.1); }
+
+  /* voice panel */
+  .panel { margin-top:18px; background:var(--card); border:1px solid var(--line); border-radius:22px; padding:22px 18px 16px;
+           backdrop-filter:blur(10px); text-align:center; }
+  .pill { display:inline-flex; align-items:center; gap:8px; font-size:13px; color:var(--mut); padding:5px 14px;
+          border:1px solid var(--line); border-radius:999px; background:var(--card2); }
+  .dot { width:8px; height:8px; border-radius:50%; background:var(--mut); }
+  .st-listening .dot, .st-hearing .dot { background:var(--bad); animation:blink 1.2s infinite; }
+  .st-connecting .dot, .st-thinking .dot { background:var(--amber); animation:blink .7s infinite; }
+  .st-speaking .dot { background:var(--ok); animation:blink 1s infinite; }
+  .st-listening .pill, .st-hearing .pill { color:#ffb3b3; border-color:rgba(255,93,93,.4); }
+  .st-thinking .pill, .st-connecting .pill { color:var(--amber2); border-color:rgba(245,185,66,.4); }
+  .st-speaking .pill { color:var(--ok); border-color:rgba(62,207,142,.4); }
+  @keyframes blink { 50% { opacity:.25; } }
+
+  .micwrap { margin:20px auto 6px; width:96px; height:96px; position:relative; }
+  .mic { position:relative; z-index:2; width:96px; height:96px; border-radius:50%; border:0; cursor:pointer; display:grid; place-items:center;
+         color:#1a1405; background:linear-gradient(145deg, var(--amber2), var(--amber)); box-shadow:0 10px 34px rgba(245,185,66,.28);
+         transition:transform .15s, background .2s; }
+  .mic:hover { transform:scale(1.04); }
+  .mic svg { width:38px; height:38px; fill:currentColor; }
+  .mic .i-stop { display:none; }
+  .mic.on { color:#fff; background:linear-gradient(145deg,#ff8f8f,var(--bad)); box-shadow:0 10px 34px rgba(255,93,93,.38); }
+  .mic.on .i-mic { display:none; } .mic.on .i-stop { display:block; }
+  .mic.wait { opacity:.65; pointer-events:none; }
+  .ring { position:absolute; inset:0; border-radius:50%; border:2px solid var(--bad); opacity:0; pointer-events:none; transition:transform .09s, opacity .2s; }
+  .micwrap.live .r1 { opacity:.55; transform:scale(calc(1.12 + var(--lvl,0) * .9)); }
+  .micwrap.live .r2 { opacity:.28; transform:scale(calc(1.3 + var(--lvl,0) * 1.5)); }
+
+  canvas#bars { display:block; margin:6px auto 0; width:100%; max-width:420px; height:34px; }
+
+  .txlabel { margin-top:12px; font-size:11px; letter-spacing:2px; color:var(--mut); }
+  #tx { min-height:64px; margin:6px auto 0; max-width:680px; font-size:clamp(19px, 3.4vw, 26px); line-height:1.4;
+        padding:4px 6px; word-break:break-word; }
+  #tx.empty { color:var(--mut); font-size:16px; opacity:.8; }
+  #tx.stale { color:var(--mut); }
+  #tx .caret { display:inline-block; width:2px; height:1.05em; background:var(--amber); margin-left:3px; vertical-align:-3px; animation:blink 1s infinite; }
+  #tx .mask { color:var(--amber); letter-spacing:1px; }
+
+  .typed { display:flex; gap:8px; margin-top:14px; }
+  .typed input { flex:1; min-width:0; padding:11px 14px; }
+  .typed input:focus { outline:1px solid var(--amber); }
+  button.ask { cursor:pointer; background:var(--amber); color:#1a1405; border:0; border-radius:12px; padding:0 22px; font:inherit; font-weight:700; }
+  button.ask:disabled { opacity:.6; }
+  .ex { display:flex; gap:8px; flex-wrap:wrap; justify-content:center; margin-top:12px; }
+  .ex button { cursor:pointer; font:inherit; font-size:13px; color:var(--mut); background:transparent; border:1px dashed var(--line); border-radius:999px; padding:4px 12px; }
+  .ex button:hover { color:var(--txt); border-color:var(--amber); }
+
+  /* answer */
+  .card { margin-top:16px; background:var(--card); border:1px solid var(--line); border-radius:20px; padding:18px; backdrop-filter:blur(10px);
+          animation:rise .35s ease both; }
+  @keyframes rise { from { opacity:0; transform:translateY(8px); } }
+  .you { color:var(--mut); font-size:14px; border-left:3px solid var(--line); padding-left:10px; margin-bottom:12px; }
+  .chips { display:flex; gap:8px; flex-wrap:wrap; margin-bottom:14px; }
+  .chip { font-size:12px; padding:3px 11px; border-radius:999px; border:1px solid var(--line); color:var(--mut); }
+  .chip.ok { color:var(--ok); border-color:rgba(62,207,142,.6); background:rgba(62,207,142,.07); }
+  .chip.abstain { color:var(--amber); border-color:rgba(245,185,66,.6); background:rgba(245,185,66,.07); }
+  .chip.security { color:var(--bad); border-color:rgba(255,93,93,.6); background:rgba(255,93,93,.07); }
+  .intro { font-size:18px; font-weight:600; margin:0 0 12px; }
+  ol.steps { list-style:none; margin:0; padding:0; counter-reset:s; }
+  ol.steps li { counter-increment:s; display:flex; gap:12px; align-items:flex-start; padding:10px 12px; margin-bottom:8px;
+                background:var(--card2); border:1px solid var(--line); border-radius:14px; font-size:17px; }
+  ol.steps li::before { content:counter(s); flex:none; width:26px; height:26px; border-radius:50%; display:grid; place-items:center;
+                font-size:13px; font-weight:700; color:#1a1405; background:var(--amber); margin-top:1px; }
+  .ph { background:rgba(245,185,66,.16); color:var(--amber2); border-radius:6px; padding:0 5px; font-weight:700; font-size:.92em; }
+  .verify { margin-top:12px; padding:12px 14px; border-radius:14px; background:rgba(106,168,255,.08); border:1px solid rgba(106,168,255,.3);
+            color:#c9dcff; font-size:15px; }
+  .plain { font-size:17px; white-space:pre-wrap; }
+  .srch { font-size:11px; letter-spacing:2px; color:var(--mut); margin-bottom:6px; }
+  .src { display:flex; justify-content:space-between; align-items:center; gap:12px; padding:10px 0; border-top:1px solid var(--line); font-size:14.5px; }
+  .src:first-of-type { border-top:0; }
+  .score { display:flex; align-items:center; gap:8px; color:var(--mut); font-size:12px; white-space:nowrap; }
+  .bar { width:64px; height:6px; border-radius:6px; background:var(--line); overflow:hidden; }
+  .bar i { display:block; height:100%; background:linear-gradient(90deg, var(--blue), var(--ok)); }
+
+  footer { color:var(--mut); font-size:12px; margin-top:28px; text-align:center; }
+  #sec { position:fixed; left:50%; bottom:16px; transform:translateX(-50%); font-size:13px; color:var(--txt); background:rgba(18,27,47,.95);
+         border:1px solid var(--line); border-radius:999px; padding:7px 16px; display:none; }
+  .hidden { display:none !important; }
+  @media (max-width:520px) { .tools { width:100%; justify-content:space-between; } ol.steps li { font-size:16px; } }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div class="brand">
+      <div class="logo"><svg viewBox="0 0 24 24"><path d="M21 16v-2l-8-5V3.5a1.5 1.5 0 0 0-3 0V9l-8 5v2l8-2.5V19l-2 1.5V22l3.5-1 3.5 1v-1.5L13 19v-5.5z"/></svg></div>
+      <div><h1>AEROASSIST</h1><div class="sub">Meridian Airways (fictional) · demo documents</div></div>
+    </div>
+    <div class="tools">
+      <a class="btn alert" href="/alert">ALERT</a>
+      <select id="aircraft" aria-label="Aircraft"><option>A320neo</option><option>A321neo</option></select>
+    </div>
+  </header>
+
+  <section class="panel st-idle" id="panel">
+    <span class="pill"><span class="dot"></span><span id="stText">Ready</span></span>
+
+    <div class="micwrap" id="micwrap">
+      <button id="mic" class="mic" title="Speak" aria-label="Start or stop voice">
+        <svg class="i-mic" viewBox="0 0 24 24"><path d="M12 15a3.5 3.5 0 0 0 3.5-3.5v-6a3.5 3.5 0 0 0-7 0v6A3.5 3.5 0 0 0 12 15zm6-3.5a1 1 0 1 0-2 0 4 4 0 0 1-8 0 1 1 0 1 0-2 0 6 6 0 0 0 5 5.91V20H9a1 1 0 1 0 0 2h6a1 1 0 1 0 0-2h-2v-2.59A6 6 0 0 0 18 11.5z"/></svg>
+        <svg class="i-stop" viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="2.5"/></svg>
+      </button>
+      <span class="ring r1"></span><span class="ring r2"></span>
+    </div>
+    <canvas id="bars" width="840" height="68"></canvas>
+
+    <div class="txlabel">LIVE TRANSCRIPT</div>
+    <div id="tx" class="empty" aria-live="polite">Tap the mic and describe the concern, in any language.</div>
+
+    <div class="typed">
+      <input id="q" placeholder="…or type the concern here" autocomplete="off">
+      <button id="send" class="ask">Ask</button>
+    </div>
+    <div class="ex" id="ex">
+      <button>Engine 2 vibration is high</button>
+      <button>इंजन में आग लगी है</button>
+      <button>Oil pressure low on engine 1</button>
+    </div>
+  </section>
+
+  <div id="out" class="hidden">
+    <div class="card">
+      <div id="you" class="you"></div>
+      <div class="chips" id="chips"></div>
+      <div id="reply"></div>
+    </div>
+    <div class="card" id="srcCard">
+      <div class="srch">APPROVED REFERENCES (DEMO DOCUMENTS)</div>
+      <div id="sources"></div>
+    </div>
+  </div>
+
+  <footer>Decision support only. The pilot remains in command; approved procedures prevail.<br>
+  All documents are fictional demo data.</footer>
+</div>
+<div id="sec"></div>
+
+<script>
+const $ = id => document.getElementById(id);
+
+/* ------------------------------ state ------------------------------ */
+const STATES = {
+  idle:       "Ready",
+  connecting: "Connecting voice…",
+  listening:  "Listening — speak in any language",
+  hearing:    "Hearing you…",
+  thinking:   "Checking approved documents…",
+  speaking:   "Speaking the verified reply…",
+};
+let uiState = "idle";
+function setState(s) {
+  uiState = s;
+  $("panel").className = "panel st-" + s;
+  $("stText").textContent = STATES[s];
+  $("micwrap").classList.toggle("live", s === "listening" || s === "hearing");
+}
+
+/* ------------------------------ transcript ------------------------------ */
+function showTx(text, opts = {}) {
+  const tx = $("tx");
+  tx.replaceChildren();
+  tx.classList.remove("empty", "stale");
+  if (!text) {
+    tx.classList.add("empty");
+    tx.textContent = opts.placeholder || "Listening…";
+    return;
+  }
+  text.split("•••").forEach((part, i) => {            // masked code phrases stay masked on screen
+    if (i) { const m = document.createElement("span"); m.className = "mask"; m.textContent = "•••"; tx.append(m); }
+    tx.append(document.createTextNode(part));
+  });
+  if (opts.caret) { const c = document.createElement("span"); c.className = "caret"; tx.append(c); }
+  if (opts.stale) tx.classList.add("stale");
+}
+
+/* ------------------------------ answer card ------------------------------ */
+function addRich(parent, s) {                         // highlight XX placeholders from the demo docs
+  s.split(/(XX+)/).forEach((part, i) => {
+    if (i % 2) { const b = document.createElement("span"); b.className = "ph"; b.textContent = part; parent.append(b); }
+    else if (part) parent.append(document.createTextNode(part));
+  });
+}
+
+function renderReply(box, text) {
+  box.replaceChildren();
+  const intro = [], steps = [], tail = [];
+  (text || "").split("\n").forEach(line => {
+    const m = line.match(/^\s*\d+[.)]\s+(.*\S)\s*$/);
+    if (m) steps.push(m[1]);
+    else if (line.trim()) (steps.length ? tail : intro).push(line.trim());
+  });
+  if (!steps.length) { const p = document.createElement("div"); p.className = "plain"; addRich(p, text || ""); box.append(p); return; }
+  if (intro.length) { const p = document.createElement("p"); p.className = "intro"; addRich(p, intro.join(" ")); box.append(p); }
+  const ol = document.createElement("ol"); ol.className = "steps";
+  steps.forEach(s => { const li = document.createElement("li"); const sp = document.createElement("span"); addRich(sp, s); li.append(sp); ol.append(li); });
+  box.append(ol);
+  if (tail.length) {
+    const v = document.createElement("div"); v.className = "verify";
+    tail.forEach((t, i) => { if (i) v.append(document.createElement("br")); addRich(v, t); });
+    box.append(v);
+  }
+}
+
+function chip(label, cls) {
+  const s = document.createElement("span");
+  s.className = "chip " + (cls || ""); s.textContent = label; return s;
+}
+
+function show(text, r) {
+  $("out").classList.remove("hidden");
+  $("you").textContent = text;
+  $("you").classList.toggle("hidden", !text);
+  const chips = $("chips"); chips.replaceChildren();
+  const label = { ok:"Verified sources", abstain:"Cannot confirm", security:"Security" }[r.status] || r.status;
+  chips.append(chip(label, r.status));
+  if (r.language) chips.append(chip("Language: " + r.language + " · auto-detected"));
+  if (r.aircraft) chips.append(chip(r.aircraft + " · revision verified"));
+  renderReply($("reply"), r.reply);
+  const box = $("sources"); box.replaceChildren();
+  (r.sources || []).forEach(s => {
+    const d = document.createElement("div"); d.className = "src";
+    const a = document.createElement("span"); a.textContent = s.source + " · " + s.section_title;
+    const sc = document.createElement("span"); sc.className = "score";
+    const bar = document.createElement("span"); bar.className = "bar";
+    const fill = document.createElement("i"); fill.style.width = Math.max(0, Math.min(100, s.score * 100)) + "%";
+    bar.append(fill); sc.append(bar, document.createTextNode("match " + s.score));
+    d.append(a, sc); box.append(d);
+  });
+  $("srcCard").classList.toggle("hidden", !(r.sources || []).length);
+  $("out").scrollIntoView({ behavior:"smooth", block:"nearest" });
+}
+
+/* ------------------------------ typed ask ------------------------------ */
+async function ask(textArg) {
+  const text = (typeof textArg === "string" ? textArg : $("q").value).trim();
+  if (!text) return;
+  $("q").value = text;
+  $("send").disabled = true; $("send").textContent = "…";
+  try {
+    const res = await fetch("/api/ask", { method:"POST", headers:{"Content-Type":"application/json"},
+      body: JSON.stringify({ text, aircraft: $("aircraft").value }) });
+    show(text, await res.json());
+  } catch (e) {
+    show(text, { status:"abstain", language:"", reply:"Network error: " + e, sources:[] });
+  }
+  $("send").disabled = false; $("send").textContent = "Ask";
+}
+$("send").onclick = () => ask();
+$("q").addEventListener("keydown", e => { if (e.key === "Enter") ask(); });
+document.querySelectorAll("#ex button").forEach(b => b.onclick = () => ask(b.textContent));
+
+/* ------------------------------ Gemini Live voice ------------------------------
+   mic streams up (16 kHz PCM), speech streams back (24 kHz PCM) */
+const WORKLET = `class P extends AudioWorkletProcessor{
+  constructor(){super();this.b=new Int16Array(1600);this.n=0;}
+  process(inputs){const ch=inputs[0][0];if(!ch)return true;
+    for(let i=0;i<ch.length;i++){const v=Math.max(-1,Math.min(1,ch[i]));
+      this.b[this.n++]=v<0?v*32768:v*32767;
+      if(this.n===1600){this.port.postMessage(this.b.slice().buffer);this.n=0;}}
+    return true;}}
+registerProcessor("pcm-capture",P);`;
+
+let ws = null, micCtx = null, playCtx = null, micStream = null, micNode = null, analyser = null;
+let ready = false, nextT = 0, turnDone = false;
+const playing = new Set();
+
+function play(buf) {
+  const i16 = new Int16Array(buf, 0, buf.byteLength >> 1), f = new Float32Array(i16.length);
+  for (let i = 0; i < i16.length; i++) f[i] = i16[i] / 32768;
+  const ab = playCtx.createBuffer(1, f.length, 24000); ab.copyToChannel(f, 0);
+  const s = playCtx.createBufferSource(); s.buffer = ab; s.connect(playCtx.destination);
+  const t = Math.max(playCtx.currentTime + 0.02, nextT);
+  s.start(t); nextT = t + ab.duration;
+  playing.add(s); s.onended = () => playing.delete(s);
+}
+
+function flushPlayback() {          // pilot spoke over the reply: stop talking at once
+  playing.forEach(s => { try { s.stop(); } catch (e) {} });
+  playing.clear(); nextT = 0;
+}
+
+function sec(t) {
+  const el = $("sec"); el.textContent = t; el.style.display = "block";
+  clearTimeout(sec.t); sec.t = setTimeout(() => { el.style.display = "none"; }, 6000);
+}
+
+function onLive(e) {
+  if (typeof e.data !== "string") { play(e.data); return; }
+  const m = JSON.parse(e.data);
+  if (m.type === "ready") {
+    ready = true; $("mic").classList.remove("wait"); $("mic").classList.add("on");
+    setState("listening"); showTx("", { placeholder: "Listening… start speaking." });
+  }
+  else if (m.type === "transcript") {
+    if (uiState === "thinking" || uiState === "speaking") return;   // late words of the previous question
+    if (m.text) { setState("hearing"); showTx(m.text, { caret: true }); }
+  }
+  else if (m.type === "thinking") { setState("thinking"); $("tx").classList.remove("stale"); }
+  else if (m.type === "result") {
+    show(m.heard, m.result);
+    if (m.heard) showTx(m.heard);
+    setState("speaking"); turnDone = false;
+  }
+  else if (m.type === "turn_complete") {
+    turnDone = true;
+    if (uiState === "thinking" || uiState === "hearing") setState("listening");
+  }
+  else if (m.type === "interrupted") {
+    flushPlayback();
+    if (uiState === "speaking" || uiState === "thinking") { setState("listening"); showTx("", { placeholder: "Listening…" }); }
+  }
+  else if (m.type === "notice") { sec(m.text); }
+  else if (m.type === "voice_auth") { sec("✓ " + m.name + " verified"); }
+  else if (m.type === "alert_sent") { sec("✓ Alert sent · waiting for ground"); }
+  else if (m.type === "alert_ack") { sec("✓ Ground acknowledged"); }
+  else if (m.type === "alert_denied") { sec("✕ Not verified · no alert sent"); }
+  else if (m.type === "error") { sec(m.text); stopLive(true); }
+}
+
+/* mic level -> pulsing rings + bars; also returns to "listening" once the spoken reply has finished */
+const cv = $("bars"), cx = cv.getContext("2d");
+let lvl = 0;
+function frame() {
+  requestAnimationFrame(frame);
+  const W = cv.width, H = cv.height, N = 36, gap = 6, bw = (W - gap * (N - 1)) / N;
+  cx.clearRect(0, 0, W, H);
+  let data = null;
+  if (analyser) { data = new Uint8Array(analyser.frequencyBinCount); analyser.getByteFrequencyData(data); }
+  let sum = 0;
+  for (let i = 0; i < N; i++) {
+    const v = data ? data[Math.floor(i * 0.6) + 2] / 255 : 0;
+    sum += v;
+    const h = Math.max(4, v * H);
+    cx.fillStyle = uiState === "speaking" ? "#3ecf8e" : "#ff7a7a";
+    cx.globalAlpha = data ? 0.85 : 0.18;
+    cx.beginPath(); cx.roundRect(i * (bw + gap), (H - h) / 2, bw, h, 3); cx.fill();
+  }
+  lvl += (Math.min(1, sum / N * 2.4) - lvl) * 0.35;
+  $("micwrap").style.setProperty("--lvl", lvl.toFixed(3));
+  if (uiState === "speaking" && turnDone && playCtx && playCtx.currentTime >= nextT) {
+    const t = $("tx").classList.contains("empty") ? "" : $("tx").textContent;
+    setState("listening"); showTx(t, { stale: true });
+  }
+}
+frame();
+
+async function startLive() {
+  $("mic").classList.add("wait"); setState("connecting");
+  try {
+    micStream = await navigator.mediaDevices.getUserMedia({ audio:
+      { channelCount:1, echoCancellation:true, noiseSuppression:true, autoGainControl:true } });
+    micCtx = new AudioContext({ sampleRate: 16000 });
+    playCtx = new AudioContext({ sampleRate: 24000 });
+    await micCtx.audioWorklet.addModule(
+      URL.createObjectURL(new Blob([WORKLET], { type: "application/javascript" })));
+    ws = new WebSocket((location.protocol === "https:" ? "wss://" : "ws://") + location.host +
+      "/ws/live?aircraft=" + encodeURIComponent($("aircraft").value));
+    ws.binaryType = "arraybuffer";
+    ws.onmessage = onLive;
+    ws.onclose = () => stopLive(true);
+    await new Promise((res, rej) => { ws.onopen = res; ws.onerror = () => rej(new Error("connection failed"));
+                                      setTimeout(() => rej(new Error("timeout")), 8000); });
+    micNode = new AudioWorkletNode(micCtx, "pcm-capture");
+    micNode.port.onmessage = ev => { if (ready && ws && ws.readyState === 1) ws.send(ev.data); };
+    const src = micCtx.createMediaStreamSource(micStream);
+    analyser = micCtx.createAnalyser(); analyser.fftSize = 128; analyser.smoothingTimeConstant = 0.7;
+    src.connect(micNode); src.connect(analyser);       // neither is routed to the speakers
+  } catch (err) {
+    stopLive(true);
+    showTx("", { placeholder: "Voice unavailable (" + err.message + "). Type your concern instead." });
+  }
+}
+
+function stopLive(keepText) {
+  ready = false; turnDone = false;
+  if (ws) { ws.onclose = null; try { ws.send(JSON.stringify({ type:"mic_off" })); } catch (e) {} ws.close(); ws = null; }
+  if (micStream) { micStream.getTracks().forEach(t => t.stop()); micStream = null; }
+  flushPlayback();
+  [micCtx, playCtx].forEach(c => { if (c) c.close().catch(() => {}); });
+  micCtx = playCtx = micNode = analyser = null;
+  $("mic").classList.remove("on", "wait");
+  setState("idle");
+  if (keepText !== true) showTx("", { placeholder: "Tap the mic and describe the concern, in any language." });
+}
+
+$("mic").onclick = () => { (ws || micStream) ? stopLive() : startLive(); };
+$("aircraft").addEventListener("change", () => {
+  if (ws && ws.readyState === 1) ws.send(JSON.stringify({ type:"aircraft", value:$("aircraft").value }));
+});
+</script>
+</body>
+</html>
