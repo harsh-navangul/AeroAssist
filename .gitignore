@@ -1,7 +1,17 @@
+# secrets and local state
+.env
 venv/
 .venv/
+aeroassist.db
+# generated: rebuild with  python scripts/ingest_master.py
+data/chroma/
+# python
 __pycache__/
 *.pyc
-.env
-aeroassist.db
-data/chroma/
+# backups live in git history (git tag backups-snapshot)
+*.before-*
+data/docs_old/
+data/docs_backup_placeholders/
+static/index.old.html
+static/index.v1.html
+*.zip
