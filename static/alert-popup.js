@@ -132,6 +132,8 @@
     }
   }
 
+  var seenKeys = {};
+
   async function check() {
     if (busy) return;
     busy = true;
@@ -140,12 +142,12 @@
       if (!r.ok) return;
       var rows = await r.json();
       if (!Array.isArray(rows)) return;
-      var top = rows.reduce(function (m, a) { return Math.max(m, a.id); }, 0);
-      if (baseline === null) { baseline = top; return; }      // alerts that existed before this page opened never pop up
-      rows.filter(function (a) { return a.id > baseline; })
-          .sort(function (a, b) { return a.id - b.id; })
-          .forEach(function (a) { queue.push(a.id); });
-      baseline = Math.max(baseline, top);
+      // an alert is new if its number+time was not seen before (numbers restart after "Clear acknowledged")
+      var fresh = rows.filter(function (a) { return !seenKeys[a.id + "|" + a.timestamp]; });
+      rows.forEach(function (a) { seenKeys[a.id + "|" + a.timestamp] = 1; });
+      if (baseline === null) { baseline = 1; return; }          // alerts that existed before this page opened never pop up
+      fresh.sort(function (a, b) { return a.id - b.id; })
+           .forEach(function (a) { queue.push(a.id); });
       next();
     } catch (e) { /* try again on the next poll */ }
     finally { busy = false; }

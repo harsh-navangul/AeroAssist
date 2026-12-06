@@ -409,7 +409,7 @@
           <div class="v-sub">Describe the concern, in any language.<br>Tap ▶ or say “Wake up” to start · tap ❚❚ or say “Sleep” to stop.</div>
 
           <div class="v-actions">
-            <button type="button" id="wakeButton" class="btn wake"><svg class="ico"><use href="#i-wave"/></svg><span id="wakeLabel">Enable Hey AeroAssist</span></button>
+            <button type="button" id="wakeButton" class="btn wake"><svg class="ico"><use href="#i-wave"/></svg><span id="wakeLabel">Enable wake word</span></button>
             <button type="button" id="typeBtn" class="btn"><svg class="ico"><use href="#i-kbd"/></svg>Type Instead</button>
           </div>
 
@@ -1027,7 +1027,7 @@ function cancelWake() {                       // stop the wake recogniser silent
   const l = wakeRecognizer;
   wakeRecognizer = null; wakeEnabled = false; wakeDetected = false;
   if (l) { l.onend = null; l.onerror = null; try { l.abort(); } catch (e) {} }
-  setWake("Enable Hey AeroAssist", false);
+  setWake("Enable wake word", false);
 }
 
 function armWake() {
@@ -1050,7 +1050,8 @@ function armWake() {
         if (wakeMatch(heard)) {
           wakeDetected = true;
           setWake("Starting assistant...", true);
-          addActivity("Wake word detected", "“Hey AeroAssist”", "mic");
+          const usedWakeWord = /\bwake[\s-]*up\b/i.test(heard) ? "Wake up" : "Hey AeroAssist";
+          addActivity("Wake word detected", "“" + usedWakeWord + "”", "mic");
           try { listener.stop(); } catch (e) {}
           return;
         }
@@ -1064,11 +1065,11 @@ function armWake() {
     wakeRecognizer = null;
     wakeEnabled = false;
     wakeDetected = false;
-    setWake("Enable Hey AeroAssist", false);
+    setWake("Enable wake word", false);
     if (startAssistant) startLive();
   };
   try { listener.start(); }
-  catch (e) { wakeRecognizer = null; wakeEnabled = false; setWake("Enable Hey AeroAssist", false); }
+  catch (e) { wakeRecognizer = null; wakeEnabled = false; setWake("Enable wake word", false); }
 }
 
 $("wakeButton").addEventListener("click", armWake);          // kept for older code paths

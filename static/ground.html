@@ -179,14 +179,15 @@ async function ack(id) {
 function announce(rows) {
   let newCount = 0, escCount = 0;
   rows.forEach(a => {
-    if (a.status !== "SENT") { seen[a.id] = 99; return; }
-    const lvl = a.escalation_level || 0, prev = seen[a.id];
+    const key = a.id + "|" + a.timestamp;              // numbers restart after "Clear acknowledged"
+    if (a.status !== "SENT") { seen[key] = 99; return; }
+    const lvl = a.escalation_level || 0, prev = seen[key];
     const label = (a.alert_type || "").replace(/_/g, " ") + " · Flight " + (a.flight_name || "-") + " (" + (a.flight_id || "-") + ")";
     if (prev === undefined) {
-      seen[a.id] = lvl;
+      seen[key] = lvl;
       if (DESK === "primary" || lvl > 0) { newCount++; notify("NEW ALERT #" + a.id, label, "alert-" + a.id, false); }
     } else if (lvl > prev) {
-      seen[a.id] = lvl;
+      seen[key] = lvl;
       escCount++;
       notify("ESCALATED #" + a.id + " - NOT ACKNOWLEDGED", label + "\nNo one acknowledged within " + (a.escalation_seconds || 60) + " s.", "alert-" + a.id, true);
     }

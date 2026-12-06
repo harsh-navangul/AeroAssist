@@ -43,17 +43,30 @@ def audit_csv():
 
 @router.post("/api/ground/alerts/clear-acknowledged")
 def clear_acknowledged():
-    """Hide acknowledged alerts from the incident log. Nothing is deleted: the audit log keeps every record."""
+    """Clear acknowledged alerts and restart the numbering. The rows move to alerts_archive and the audit
+    log keeps every record. With nothing left open the next alert is #1; open alerts keep their numbers."""
     conn = get_conn()
     try:
-        cur = conn.execute("UPDATE alerts SET cleared=1 WHERE status='ACKNOWLEDGED' AND COALESCE(cleared,0)=0")
+        conn.execute("""CREATE TABLE IF NOT EXISTS alerts_archive (
+            orig_id INTEGER, timestamp TEXT, crew_id TEXT, alert_type TEXT, status TEXT, acknowledged_by TEXT,
+            acknowledged_at TEXT, flight_name TEXT, flight_id TEXT, details TEXT, escalation_level INTEGER,
+            escalated_at TEXT, archived_at TEXT DEFAULT (datetime('now')))""")
+        conn.execute("""INSERT INTO alerts_archive (orig_id, timestamp, crew_id, alert_type, status, acknowledged_by,
+            acknowledged_at, flight_name, flight_id, details, escalation_level, escalated_at)
+            SELECT id, timestamp, crew_id, alert_type, status, acknowledged_by, acknowledged_at, flight_name,
+                   flight_id, details, escalation_level, escalated_at FROM alerts WHERE status='ACKNOWLEDGED'""")
+        n = conn.execute("DELETE FROM alerts WHERE status='ACKNOWLEDGED'").rowcount
+        conn.execute("UPDATE sqlite_sequence SET seq=(SELECT COALESCE(MAX(id), 0) FROM alerts) WHERE name='alerts'")
+        nxt = conn.execute("SELECT COALESCE(MAX(id), 0) + 1 FROM alerts").fetchone()[0]
         conn.commit()
-        n = cur.rowcount
+    except Exception:
+        conn.rollback()
+        raise
     finally:
         conn.close()
     if n:
-        audit("ground", "alerts_cleared_from_view", f"count={n}")
-    return {"cleared": n}
+        audit("ground", "alerts_cleared", f"count={n} next_alert_number={nxt}")
+    return {"cleared": n, "next_number": nxt}
 
 
 @router.get("/sw.js")
