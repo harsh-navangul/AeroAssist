@@ -301,7 +301,7 @@ def _ask_once(text: str, aircraft: str = "A320neo", hint: str = "") -> dict:
         result = dict(result)
         result["reply"] = (
             displayed.rstrip()
-            + "\nNote: values shown as XX are not given in this demo manual. "
+            + "\nNote: values shown as XX are not given in the manual. "
               "Confirm them in the verified manual before use."
         )
         # do not let the voice read "X X" aloud
@@ -366,7 +366,7 @@ def _guard_placeholders(result: dict) -> dict:
     displayed, spoken = result.get("reply") or "", result.get("speak") or ""
     if _PLACEHOLDER_PATTERN.search(displayed + "\n" + spoken):
         result = dict(result)
-        result["reply"] = (displayed.rstrip() + "\nNote: values shown as XX are not given in this demo manual. "
+        result["reply"] = (displayed.rstrip() + "\nNote: values shown as XX are not given in the manual. "
                            "Confirm them in the verified manual before use.")
         result["speak"] = _SPOKEN_PLACEHOLDER.sub("the value in the manual", spoken)
         result["placeholders"] = True

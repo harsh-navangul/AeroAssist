@@ -28,7 +28,9 @@
   .hidden { display:none !important; }
 
   /* ---------------- shell ---------------- */
-  .app { display:grid; grid-template-columns:228px minmax(0,1fr); grid-template-rows:auto 1fr; min-height:100vh; }
+  :root { --z:.8; }
+  @media (max-width:900px) { :root { --z:1; } }
+  .app { zoom:var(--z); display:grid; grid-template-columns:228px minmax(0,1fr); grid-template-rows:auto 1fr; min-height:calc(100vh / var(--z)); }
   .titlebar { grid-column:1 / -1; display:flex; align-items:center; gap:0; height:96px; border-bottom:1px solid var(--line);
               background:linear-gradient(180deg, rgba(10,26,42,.95), rgba(8,20,34,.85)); }
   .logo-tile { width:104px; height:96px; display:grid; place-items:center; background:linear-gradient(135deg,#0b2740,#0a1d31);
@@ -44,7 +46,7 @@
   .winctl .deco { pointer-events:none; opacity:.9; }
 
   /* ---------------- sidebar ---------------- */
-  .side { position:sticky; top:0; align-self:start; height:calc(100vh - 96px); min-height:520px; padding:44px 13px 0; overflow:hidden;
+  .side { position:sticky; top:0; align-self:start; height:calc(100vh / var(--z) - 96px); min-height:520px; padding:44px 13px 0; overflow:hidden;
           border-right:1px solid var(--line); background:linear-gradient(180deg, rgba(8,22,36,.9), rgba(6,16,28,.95)); }
   .nav { display:flex; flex-direction:column; gap:6px; position:relative; z-index:2; }
   .nav a, .nav button { display:flex; align-items:center; gap:16px; width:100%; padding:14px 22px; border:0; border-radius:12px; background:none;
@@ -369,7 +371,7 @@
 
     <div class="topbar">
       <div class="selbar">
-        <div class="sel"><select id="airline" aria-label="Airline"><option>Meridian Airways (Demo)</option></select><svg class="chev ico"><use href="#i-chev"/></svg></div>
+        <div class="sel"><select id="airline" aria-label="Airline"><option>Meridian Airways</option></select><svg class="chev ico"><use href="#i-chev"/></svg></div>
         <div class="sel"><svg class="ico"><use href="#i-plane"/></svg><select id="aircraft" aria-label="Aircraft"><option>A320neo</option><option>A321neo</option></select><svg class="chev ico"><use href="#i-chev"/></svg></div>
         <div class="sel"><svg class="ico"><use href="#i-globe"/></svg><select id="lang" title="Speech language" aria-label="Speech language"><option value="hi-IN">हिन्दी</option><option value="en-IN" selected>English</option><option value="kn-IN">ಕನ್ನಡ</option><option value="ta-IN">தமிழ்</option><option value="te-IN">తెలుగు</option><option value="mr-IN">मराठी</option><option value="bn-IN">বাংলা</option><option value="fr-FR">Français</option><option value="es-ES">Español</option><option value="de-DE">Deutsch</option><option value="ar-SA">العربية</option></select><svg class="chev ico"><use href="#i-chev"/></svg></div>
         <div class="sel"><svg class="ico"><use href="#i-micw"/></svg><select id="replyVoice" aria-label="Reply voice"><option value="auto">Voice: Auto Estimate</option><option value="female">Voice: Kore</option><option value="male">Voice: Orus</option></select><svg class="chev ico"><use href="#i-chev"/></svg></div>
@@ -436,7 +438,7 @@
         <section class="card fctx">
           <div class="card-title"><svg class="ico"><use href="#i-plane"/></svg><h2>Flight Context</h2></div>
           <div class="rows">
-            <div class="kv"><span>Airline</span><b id="ctxAirline">Meridian Airways (Demo)</b></div>
+            <div class="kv"><span>Airline</span><b id="ctxAirline">Meridian Airways</b></div>
             <div class="kv"><span>Aircraft</span><b id="ctxAircraft">A320neo</b></div>
           </div>
           <!-- side-view airliner -->
@@ -490,12 +492,12 @@
         <div id="reply"></div>
       </div>
       <div class="card" id="srcCard">
-        <div class="srch">APPROVED REFERENCES (DEMO DOCUMENTS)</div>
+        <div class="srch">APPROVED REFERENCES</div>
         <div id="sources"></div>
       </div>
     </div>
 
-    <footer>Prototype · fictional data · not for flight use. Decision support only. The pilot remains in command; approved procedures prevail.</footer>
+    <footer></footer>
   </main>
 </div>
 <div id="sec"></div>
@@ -587,7 +589,7 @@ function show(text, r, ms) {
   $("you").textContent = text;
   $("you").classList.toggle("hidden", !text);
   const chips = $("chips"); chips.replaceChildren();
-  const label = { ok:"Demo sources", abstain:"Cannot confirm", security:"Security", general:"General knowledge · not approved", memory:"Saved to memory" }[r.status] || r.status;
+  const label = { ok:"Approved sources", abstain:"Cannot confirm", security:"Security", general:"General knowledge · not approved", memory:"Saved to memory" }[r.status] || r.status;
   chips.append(chip(label, r.status));
   if (r.language) chips.append(chip("Language: " + r.language + " · auto", ""));
   if (r.aircraft) chips.append(chip(r.aircraft + " · revision verified", ""));
@@ -725,6 +727,7 @@ function onChunk(buf) {
 }
 
 /* ------------------------------ server events ------------------------------ */
+var gemSeen = false;
 function onLive(e) {
   if (typeof e.data !== "string") { play(e.data); return; }
   const m = JSON.parse(e.data);
@@ -747,12 +750,12 @@ function onLive(e) {
   }
   else if (m.type === "transcript") {
     if (uiState === "thinking" || uiState === "speaking") return;   // late words of the previous question
-    if (m.src === "gemini" && srText) return;                       // the instant transcript is already showing
+    if (m.src === "gemini") gemSeen = true; else if (gemSeen) return;   // GEMSEEN: once Gemini's transcript arrives it wins
     if (m.text) { setState("hearing"); showTx(m.text, { caret: true }); }
   }
-  else if (m.type === "thinking") { muteIn = false; f0s = []; decided = false; lastVoice = 0; setState("thinking"); $("tx").classList.remove("stale"); }
+  else if (m.type === "thinking") { gemSeen = false; muteIn = false; f0s = []; decided = false; lastVoice = 0; setState("thinking"); $("tx").classList.remove("stale"); }
   else if (m.type === "result") {
-    awaitFirst = true;
+    gemSeen = false; awaitFirst = true;
     show(m.heard, m.result, m.ms); translateSubtitle(m.heard);
     if (m.heard) showTx(m.heard);
     setState("speaking"); turnDone = false;
@@ -1203,9 +1206,9 @@ async function refreshAlerts() {
 refreshAlerts(); setInterval(refreshAlerts, 15000);
 
 // Title-bar + sidebar helpers
-$("infoBtn").onclick = () => sec("AEROASSIST · Flight Safety Intelligence · prototype with fictional demo data");
+$("infoBtn").onclick = () => sec("AEROASSIST · Flight Safety Intelligence");
 $("fsBtn").onclick = () => { if (document.fullscreenElement) document.exitFullscreen(); else document.documentElement.requestFullscreen().catch(() => {}); };
-document.querySelectorAll("[data-soon]").forEach(b => b.onclick = () => sec(b.dataset.soon + " is not part of this demo build yet."));
+document.querySelectorAll("[data-soon]").forEach(b => b.onclick = () => sec(b.dataset.soon + " is not available yet."));
 $("newReport").onclick = () => {
   if (ws || micStream) stopLive();
   $("out").classList.add("hidden"); $("q").value = ""; $("englishSubtitle").textContent = "";

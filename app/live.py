@@ -25,6 +25,7 @@ import asyncio
 import copy
 import json
 import logging
+import re
 import time
 from collections import deque
 from contextlib import AsyncExitStack
@@ -51,6 +52,8 @@ When it returns, read its "reply" field aloud word for word, in the reply's own 
 The pilot may switch language at any time (for example English to Hindi and back). Always pass their new
 words in the language they were spoken in, and always speak in the language of the reply you get back.
 Never translate the reply into another language yourself, and never answer in English by default.
+Hindi and Marathi use the same script. Decide from the words: है, हूं, में, मैं, रही, नहीं are Hindi; आहे, मी, मध्ये, नाही, काय are Marathi.
+Hindi speech always gets the language argument Hindi and a Hindi spoken reply. Never answer Hindi in Marathi.
 Speak at a brisk, fast pace, calm and clear, with no pauses, no greeting and no filler.
 If the reply is empty, stay completely silent.
 If the pilot talks while you are speaking, stop at once and treat their words as a new
@@ -234,6 +237,33 @@ async def _mic_to_gemini(ws: WebSocket, state: dict) -> None:
                 await sess.send_realtime_input(text=text)
 
 
+_HI = {"है", "हैं", "हूं", "हूँ", "में", "मैं", "रही", "रहा", "रहे", "नहीं", "क्या", "कैसे", "कृपया", "मेरा", "मेरी", "आप", "करें", "बताइए", "बताओ", "को", "से", "और"}
+_MR = {"आहे", "आहेत", "मी", "माझे", "माझा", "माझी", "मध्ये", "नाही", "आणि", "काय", "कसे", "होते", "होता", "करा", "सांगा", "तुम्ही", "मला", "तुला", "आम्ही", "आहात"}
+_LANG_NOTE = {
+    "hindi": " This is Hindi (hi-IN), spoken as standard Hindi. It is NOT Marathi, even though the script is the same.",
+    "marathi": " This is Marathi (mr-IN), not Hindi, even though the script is the same.",
+}
+
+
+def _fix_lang(claimed: str, text: str, hint: str) -> str:
+    """Hindi and Marathi share a script and the voice model mixes them up: decide from the words."""
+    c = (claimed or "").strip()
+    if c.lower() not in ("hindi", "marathi", ""):
+        return c
+    words = re.findall(r"[\u0900-\u097F]+", text or "")
+    hi, mr = sum(w in _HI for w in words), sum(w in _MR for w in words)
+    if hi > mr:
+        return "Hindi"
+    if mr > hi:
+        return "Marathi"
+    h = (hint or "").lower()
+    if c and h.startswith("hi"):
+        return "Hindi"
+    if c and h.startswith("mr"):
+        return "Marathi"
+    return c
+
+
 async def _answer_tools(ws: WebSocket, session, state: dict, calls, g: str) -> None:
     responses = []
     for fc in calls:
@@ -247,6 +277,7 @@ async def _answer_tools(ws: WebSocket, session, state: dict, calls, g: str) -> N
             responses.append(types.FunctionResponse(
                 id=fc.id, name=fc.name, response={"reply": "", "instruction": STAY_SILENT}))
             continue
+        spoken = state.get("shown") or ""          # what the pilot actually said, as transcribed from the audio
         state["turn"] = ""
         state["shown"] = ""
         state["said"] = ""
@@ -256,7 +287,7 @@ async def _answer_tools(ws: WebSocket, session, state: dict, calls, g: str) -> N
         t0 = time.time()
         # work on a copy: if the pilot speaks again before this finishes, the copy is thrown away
         snapshot = copy.deepcopy(state.setdefault("conversation", {}))
-        agent.LANG_OVERRIDE.set(str((fc.args or {}).get("language", "")).strip()[:20])
+        agent.LANG_OVERRIDE.set(_fix_lang(str((fc.args or {}).get("language", "")), concern, state.get("hint", ""))[:20])
         try:
             result = await asyncio.to_thread(
                 agent.conversation_ask, concern, state["aircraft"], state["hint"], snapshot)
@@ -275,7 +306,7 @@ async def _answer_tools(ws: WebSocket, session, state: dict, calls, g: str) -> N
         logging.getLogger("uvicorn.error").warning("LAT total %d ms status=%s", int((time.time() - t0) * 1000), result.get("status"))
         audit("pilot", "ask_voice",
               f'{result["status"]} | {state["aircraft"]} | {concern[:200]}')
-        await _send(ws, type="result", heard=voice_codes.redact(concern, final=True), result=result,
+        await _send(ws, type="result", heard=voice_codes.redact(spoken.strip() or concern, final=True), result=result,
                     ms=int((time.time() - t0) * 1000))
         if result.get("new_alert_id"):                      # automatic checklist-failure alert
             await _send(ws, type="alert_sent", id=result["new_alert_id"], alert_type="AUTO_CHECKLIST_FAIL")
@@ -285,7 +316,8 @@ async def _answer_tools(ws: WebSocket, session, state: dict, calls, g: str) -> N
             response={"reply": result.get("speak") or result["reply"],
                       "language": result.get("language", ""),
                       "instruction": SPEAK_ONLY + " Speak it in " + (result.get("language") or "the language of the reply")
-                      + ", with the natural native accent of that language. Do not speak English unless the reply is English."}))
+                      + ", with the natural native accent of that language. Do not speak English unless the reply is English."
+                      + _LANG_NOTE.get((result.get("language") or "").lower(), "")}))
     if responses:
         try:
             await session.send_tool_response(function_responses=responses)
