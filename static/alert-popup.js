@@ -35,6 +35,14 @@
     "#aa-grid{gap:16px}#aa-grid div{font-size:20px;padding:16px 20px}#aa-grid b{font-size:28px}" +
     "#aa-btns button{font-size:25px;padding:22px 20px}#aa-more{font-size:20px}" +
     "@media(max-width:560px){#aa-card{padding:24px}#aa-title{font-size:32px}#aa-sum{font-size:20px}#aa-grid b{font-size:22px}}";
+  css.textContent +=
+    "/* aa-smaller */#aa-card{max-width:560px;padding:24px;max-height:88vh;border-radius:18px}" +
+    "#aa-eyebrow{font-size:13px;letter-spacing:2px}#aa-dot{width:11px;height:11px}" +
+    "#aa-title{font-size:26px;margin:10px 0 6px}#aa-sum{font-size:15px;margin:0 0 16px;line-height:1.45}" +
+    "#aa-grid{gap:10px;margin-bottom:18px}#aa-grid div{font-size:13px;padding:10px 14px;border-radius:12px}" +
+    "#aa-grid b{font-size:17px;margin-top:2px}" +
+    "#aa-btns{gap:10px}#aa-btns button{font-size:17px;padding:13px 14px;border-radius:12px}#aa-more{font-size:14px;margin-top:10px}" +
+    "@media(max-width:560px){#aa-card{padding:18px}#aa-title{font-size:22px}#aa-grid{grid-template-columns:1fr 1fr}}";
   document.head.appendChild(css);
 
   function el(tag, props, text) {

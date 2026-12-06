@@ -406,7 +406,7 @@
           </div>
 
           <div class="v-title">Tap and speak</div>
-          <div class="v-sub">Describe the concern, in any language.<br>Tap ▶ or say “Hey AeroAssist” to start · tap ❚❚ or say “Okay AeroAssist” to stop.</div>
+          <div class="v-sub">Describe the concern, in any language.<br>Tap ▶ or say “Wake up” to start · tap ❚❚ or say “Sleep” to stop.</div>
 
           <div class="v-actions">
             <button type="button" id="wakeButton" class="btn wake"><svg class="ico"><use href="#i-wave"/></svg><span id="wakeLabel">Enable Hey AeroAssist</span></button>
@@ -1009,6 +1009,8 @@ function lev(a, b) {
 }
 function wakeMatch(heard) {
   if (OKAY_RE.test(heard)) return false;
+  /* aero-easy-wake */
+  if (/\bwake[\s-]*up\b/i.test(heard)) return true;
   if (WAKE_RE.test(heard)) return true;
   const s = heard.toLowerCase().replace(/[^a-z]/g, "");
   for (let n = 8; n <= 12; n++) for (let i = 0; i + n <= s.length; i++)
@@ -1137,6 +1139,7 @@ function applyReplyVoice() {
 $("replyVoice").addEventListener("change", applyReplyVoice);
 
 const STOP_RE = [
+  /* aero-sleep */ /\b(?:go\s+to\s+)?sleep\b/i,
   /\b(?:ok|okay|okey|okie|o\.k\.)[\s,.\-]*(?:aero|era|arrow|aira|airo|aeru|eros?)\s*-?\s*(?:assist\w*|asist\w*|assis|sist|assess)/i,
   /\b(?:stop|cancel)[\s,.\-]+(?:aero|era|arrow|aira|airo)\s*-?\s*(?:assist\w*|asist\w*|assis|sist)/i,
   /\b(?:aero|era|arrow|aira|airo)\s*-?\s*(?:assist\w*|asist\w*|assis|sist)[\s,.\-]+(?:stop|cancel)\b/i
